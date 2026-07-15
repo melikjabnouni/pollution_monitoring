@@ -81,7 +81,8 @@ async function initThresholds() {
 
       // ── Oxydes d'azote (NOₓ) ────────────────────────────────
       // §4 : 500 mg/m³ si flux > 25 kg/h (hormis protoxyde d'azote)
-      NOx: {
+      // Issue #4 FIX: key was "NOx" — all other code (frontend + backend) uses "NOX"
+      NOX: {
         min: 0,
         max: 500,
         warning: 400,  // 80% VLE

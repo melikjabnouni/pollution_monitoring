@@ -63,24 +63,26 @@ export function calculateIPE(
 }
 
 /**
- * RCO2 — Variation % vs période de référence (négatif = réduction).
+ * RCO2 — Taux de réduction CO₂ vs période de référence.
+ * Convention positive : résultat > 0 = réduction ; objectif ≥ +5 %.
+ * Formule : (référence - actuel) / référence × 100
  */
 export function calculateRCO2(current: number, reference: number): number {
   if (!Number.isFinite(reference) || reference === 0) return 0
-  return ((current - reference) / reference) * 100
+  return ((reference - current) / reference) * 100
 }
 
 /**
  * Taux d'atteinte de l'objectif de réduction CO₂.
- * Ex. objectif -5 %, réel -3,2 % → 64 %.
+ * Convention positive : objectif = +5 %, réel = +3,2 % → 64 %.
  */
 export function calculateRCO2GoalAttainment(
   reductionPct: number,
-  targetReductionPct = -5,
+  targetReductionPct = 5,
 ): number {
   const target = Math.abs(targetReductionPct)
   if (target <= 0) return 100
-  const achieved = -reductionPct
+  const achieved = reductionPct // positif = bonne réduction
   if (!Number.isFinite(achieved) || achieved <= 0) return 0
   return Math.min(100, (achieved / target) * 100)
 }
@@ -102,9 +104,8 @@ export function getKPIStatus(value: number, target: number, type: KPIKind): KPIS
       if (value >= target * 0.9) return 'warning'
       return 'danger'
     case 'RCO2':
-      if (value <= target) return 'success'
-      if (target < 0 && value <= target * 0.6) return 'warning'
-      if (target >= 0 && value <= target * 1.25) return 'warning'
+      if (value >= target) return 'success'
+      if (value >= target * 0.6) return 'warning'
       return 'danger'
     case 'EMJ':
       if (!Number.isFinite(target)) return 'success'

@@ -379,18 +379,17 @@ async function testAlertEngineLogic() {
     }
   }
 
-  // Test 5.2: Alerte Warning créée si dépassement warningThreshold
+  // Test 5.2: Warning si valeur entre 80% et 120% VLE
   const polluantWithLimits = await Polluant.findOne({
-    regulatoryLimit: { $exists: true },
-    warningThreshold: { $exists: true },
+    regulatoryLimit: { $exists: true, $ne: null },
   });
   
   if (polluantWithLimits) {
     const sensor = await Sensor.findOne({ PolluantId: polluantWithLimits._id, isActive: true });
     if (sensor) {
       try {
-        // Valeur entre warningThreshold et regulatoryLimit
-        const testValue = polluantWithLimits.warningThreshold + 10;
+        // Valeur a 90% VLE -- doit etre Warning (entre 80% et 120%)
+        const testValue = polluantWithLimits.regulatoryLimit * 0.9;
         
         const result = await ReadingService.ingestReading({
           sensorId: sensor._id.toString(),
@@ -401,9 +400,9 @@ async function testAlertEngineLogic() {
         });
         
         if (result.alert && result.alert.severity === "Warning") {
-          log.success("Alerte Warning créée correctement");
+          log.success("Alerte Warning creee correctement (valeur a 90% VLE)");
         } else {
-          log.error(`Alerte Warning attendue, reçu: ${result.alert?.severity || "null"}`);
+          log.error(`Alerte Warning attendue, recu: ${result.alert?.severity || "null"}`);
         }
       } catch (error) {
         log.error(`Erreur test 5.2: ${error.message}`);
@@ -411,13 +410,13 @@ async function testAlertEngineLogic() {
     }
   }
 
-  // Test 5.3: Alerte High créée si dépassement regulatoryLimit
+  // Test 5.3: Warning si valeur a 110% VLE (entre 80% et 120%)
   if (polluantWithLimits) {
     const sensor = await Sensor.findOne({ PolluantId: polluantWithLimits._id, isActive: true });
     if (sensor) {
       try {
-        // Valeur entre regulatoryLimit et regulatoryLimit * 1.5
-        const testValue = polluantWithLimits.regulatoryLimit * 1.2;
+        // Valeur a 110% VLE -- encore Warning (pas encore Critical)
+        const testValue = polluantWithLimits.regulatoryLimit * 1.1;
         
         const result = await ReadingService.ingestReading({
           sensorId: sensor._id.toString(),
@@ -427,10 +426,10 @@ async function testAlertEngineLogic() {
           unit: polluantWithLimits.unit,
         });
         
-        if (result.alert && result.alert.severity === "High") {
-          log.success("Alerte High créée correctement");
+        if (result.alert && result.alert.severity === "Warning") {
+          log.success("Alerte Warning correcte a 110% VLE");
         } else {
-          log.error(`Alerte High attendue, reçu: ${result.alert?.severity || "null"}`);
+          log.error(`Alerte Warning attendue a 110% VLE, recu: ${result.alert?.severity || "null"}`);
         }
       } catch (error) {
         log.error(`Erreur test 5.3: ${error.message}`);
@@ -438,13 +437,13 @@ async function testAlertEngineLogic() {
     }
   }
 
-  // Test 5.4: Alerte Critical créée si dépassement > 150%
+  // Test 5.4: Critical si valeur > 120% VLE
   if (polluantWithLimits) {
     const sensor = await Sensor.findOne({ PolluantId: polluantWithLimits._id, isActive: true });
     if (sensor) {
       try {
-        // Valeur > regulatoryLimit * 1.5
-        const testValue = polluantWithLimits.regulatoryLimit * 1.6;
+        // Valeur a 130% VLE -- doit etre Critical
+        const testValue = polluantWithLimits.regulatoryLimit * 1.3;
         
         const result = await ReadingService.ingestReading({
           sensorId: sensor._id.toString(),
@@ -455,9 +454,9 @@ async function testAlertEngineLogic() {
         });
         
         if (result.alert && result.alert.severity === "Critical") {
-          log.success("Alerte Critical créée correctement");
+          log.success("Alerte Critical creee correctement (valeur a 130% VLE)");
         } else {
-          log.error(`Alerte Critical attendue, reçu: ${result.alert?.severity || "null"}`);
+          log.error(`Alerte Critical attendue, recu: ${result.alert?.severity || "null"}`);
         }
       } catch (error) {
         log.error(`Erreur test 5.4: ${error.message}`);
@@ -465,13 +464,13 @@ async function testAlertEngineLogic() {
     }
   }
 
-  // Test 5.5: Pas d'alerte si valeur normale
+  // Test 5.5: Pas d'alerte si valeur < 80% VLE (normale)
   if (polluantWithLimits) {
     const sensor = await Sensor.findOne({ PolluantId: polluantWithLimits._id, isActive: true });
     if (sensor) {
       try {
-        // Valeur en dessous de warningThreshold
-        const testValue = polluantWithLimits.warningThreshold * 0.5;
+        // Valeur a 50% VLE -- sous le seuil d'alerte
+        const testValue = polluantWithLimits.regulatoryLimit * 0.5;
         
         const result = await ReadingService.ingestReading({
           sensorId: sensor._id.toString(),
@@ -482,9 +481,9 @@ async function testAlertEngineLogic() {
         });
         
         if (result.alert === null) {
-          log.success("Pas d'alerte pour valeur normale");
+          log.success("Pas d'alerte pour valeur normale (50% VLE)");
         } else {
-          log.error(`Pas d'alerte attendue, reçu: ${result.alert.severity}`);
+          log.error(`Pas d'alerte attendue, recu: ${result.alert.severity}`);
         }
       } catch (error) {
         log.error(`Erreur test 5.5: ${error.message}`);

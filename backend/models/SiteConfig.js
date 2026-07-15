@@ -58,7 +58,7 @@ const SiteConfigSchema = new mongoose.Schema(
       },
       reductionCO2: {
         type: Number,
-        default: -5.0, // % - Objectif RCO2 ≤ -5% / trimestre
+        default: 5.0, // % - Objectif RCO2 >= +5% / trimestre (convention positive : réduction)
       },
       EMJ: {
         type: Number,

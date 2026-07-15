@@ -26,14 +26,25 @@ export default function Compliance() {
   const thresholds = useThresholds(siteId ?? undefined)
 
   const rows = useMemo<ComplianceRow[]>(() => {
+    // Take the most recent reading per pollutant (first entry = most recent from API)
     const latestByPollutant: Record<string, number> = {}
-    latest.data?.forEach((r) => {
-      for (const [code, m] of Object.entries(r.measurements)) {
-        if (m && (!(code in latestByPollutant) || m.value > (latestByPollutant[code] ?? 0))) {
+    if (latest.data && latest.data.length > 0) {
+      // latest.data is sorted descending — first item is newest
+      const newest = latest.data[0]
+      for (const [code, m] of Object.entries(newest.measurements)) {
+        if (m && typeof m.value === 'number') {
           latestByPollutant[code] = m.value
         }
       }
-    })
+      // Fallback: if some pollutants missing from newest bucket, take from subsequent entries
+      for (const reading of latest.data.slice(1)) {
+        for (const [code, m] of Object.entries(reading.measurements)) {
+          if (m && typeof m.value === 'number' && !(code in latestByPollutant)) {
+            latestByPollutant[code] = m.value
+          }
+        }
+      }
+    }
 
     const siteLimits = thresholds.data?.[0]?.pollutants ?? {}
 
@@ -45,7 +56,8 @@ export default function Compliance() {
         label: POLLUTANTS[code].longLabel,
         value: latestByPollutant[code] ?? 0,
         regulatoryLimit: regulatory?.limit ?? 0,
-        siteLimit: siteThreshold?.critical,
+        // Use max (VLE) not critical — critical is the 120% breach threshold, not the legal limit
+        siteLimit: siteThreshold?.max ?? siteThreshold?.critical,
         unit: POLLUTANTS[code].unit,
         reference: regulatory?.reference,
       }

@@ -18,11 +18,32 @@ const Polluant = require("../models/Polluant");
 // ── Broker MQTT ───────────────────────────────────────────────
 const MQTT_BROKER = process.env.MQTT_BROKER || "mqtt://localhost:1883";
 
-// Verbose per-message MQTT logs are gated behind DEBUG_MQTT=true.
-// At typical simulator rates (6+ sensors × sub-second cadence) the default
-// per-message logging would flood stdout and add significant memory pressure.
-const DEBUG_MQTT = process.env.DEBUG_MQTT === "true";
+// DEBUG_MQTT=true → detailed per-message logs ; false → summary only (default: true)
+const DEBUG_MQTT = process.env.DEBUG_MQTT !== "false";
 const mlog = DEBUG_MQTT ? console.log.bind(console) : () => {};
+
+// ── Codes environnementaux — pas de polluants réglementés ────
+// Ces types sont traités séparément : broadcast WebSocket direct,
+// pas de stockage MongoDB ni de moteur d'alertes.
+const ENV_TYPES = new Set(["TEMPERATURE", "HUMIDITY"]);
+
+// Dernières valeurs connues par zone — { [zone]: { temperature, humidity } }
+const latestEnvByZone = {};
+
+/**
+ * Broadcast la valeur environnementale à tous les clients WebSocket connectés.
+ * Utilise le type "env_update" pour que le frontend le distingue des KPI.
+ */
+const broadcastEnvUpdate = (zone, type, value, unit) => {
+  try {
+    const { broadcastToAll } = require("./websocketService");
+    if (typeof broadcastToAll === "function") {
+      broadcastToAll("env_update", { zone, type, value, unit, timestamp: new Date().toISOString() });
+    }
+  } catch {
+    // websocketService pas encore prêt — silencieux
+  }
+};
 
 const extractZoneFromTopic = (topic) => {
   const match = topic.match(/^emissions\/([^/]+)\//i);
@@ -58,65 +79,61 @@ const resolveSensorForMessage = async (data, topic) => {
 // Cela inclut validation, création de Reading, et déclenchement des alertes
 const processMessage = async (topic, payload) => {
   try {
-    // Parser le message JSON
     const data = JSON.parse(payload.toString());
 
-    mlog(
-      `📥 [MQTT] Reçu — Topic: ${topic} | Type: ${data.sensorType} | Valeur: ${data.value} ${data.unit}`,
-    );
+    // ── Log réception — toujours visible ─────────────────────
+    const timeStr = new Date().toLocaleTimeString();
+    console.log(`📥 [MQTT BACKEND] ${timeStr} | Topic: ${topic.padEnd(40)} | ${String(data.value).padStart(8)} ${(data.unit || "").padEnd(6)} | zone: ${data.zone || "?"}`);
 
-    // ── MAPPER : MQTT Message → ReadingService Format ──────────────────
-    // Le simulateur envoie: {sensorType, model, value, unit, ...}
-    // ReadingService s'attend: {sensorId, polluantId, nodeId, value, unit, ...}
+    // ── Court-circuit : données environnementales ─────────────────────
+    // TEMPERATURE et HUMIDITY ne sont pas des polluants réglementés.
+    // Ils n'ont pas de Sensor/Polluant en DB → on les diffuse directement
+    // via WebSocket sans passer par ReadingService.
+    if (ENV_TYPES.has(data.sensorType?.toUpperCase())) {
+      const zone = data.zone || topic.split("/")[1] || "unknown";
+      const type = data.sensorType.toUpperCase();
 
-    // Récupérer l'ID du capteur depuis la DB via type + model + zone si disponible
-    const sensor = await resolveSensorForMessage(data, topic);
+      if (!latestEnvByZone[zone]) latestEnvByZone[zone] = {};
+      latestEnvByZone[zone][type === "TEMPERATURE" ? "temperature" : "humidity"] = data.value;
 
-    if (!sensor) {
-      console.warn(
-        `⚠️  [MQTT] Capteur non trouvé: ${data.sensorType} (${data.model})`,
-      );
+      broadcastEnvUpdate(zone, type, data.value, data.unit);
+      mlog(`   🌡️  Env broadcast — ${zone} ${type}: ${data.value} ${data.unit}`);
       return;
     }
 
-    // Récupérer l'ID du polluant depuis la DB via code (champ canonique).
-    // Le simulateur envoie polluant.code dans sensorType.
-    // Fallback sur name pour compatibilité avec d'anciens messages.
+    // ── MAPPER : MQTT Message → ReadingService Format ──────────────────
+    const sensor = await resolveSensorForMessage(data, topic);
+
+    if (!sensor) {
+      console.warn(`   ⚠️  Capteur non trouvé en DB: ${data.sensorType} (${data.model})`);
+      return;
+    }
+
     let resolvedPolluant = await Polluant.findOne({ code: data.sensorType }).lean();
     if (!resolvedPolluant) {
       resolvedPolluant = await Polluant.findOne({ name: data.sensorType }).lean();
     }
     if (!resolvedPolluant) {
-      console.warn(`⚠️  [MQTT] Polluant non trouvé (code ou name): ${data.sensorType}`);
+      console.warn(`   ⚠️  Polluant non trouvé (code ou name): ${data.sensorType}`);
       return;
     }
 
-    // Construire le payload pour ReadingService
     const readingPayload = {
-      sensorId: sensor._id.toString(),
+      sensorId:   sensor._id.toString(),
       polluantId: resolvedPolluant._id.toString(),
-      nodeId: sensor.sensorNodeId?.toString() || null,
-      value: data.value,
-      unit: data.unit,
-      rawValue: data.rawValue || data.value,
-      isValid: data.isValid !== false,
-      timestamp: data.timestamp || new Date(),
+      nodeId:     sensor.sensorNodeId?.toString() || null,
+      value:      data.value,
+      unit:       data.unit,
+      rawValue:   data.rawValue || data.value,
+      isValid:    data.isValid !== false,
+      timestamp:  data.timestamp || new Date(),
     };
 
-    // Injecter la Reading et déclencher le moteur d'alertes via ReadingService
-    // ReadingService gère :
-    // - Validation du capteur et du polluant
-    // - Validation de la mesure
-    // - Stockage en MongoDB
-    // - Création d'alertes si seuils dépassés
     await readingService.ingestReading(readingPayload);
 
-    mlog(
-      `✅ [MQTT] Message traité — ${data.sensorType}: ${data.value} ${data.unit}`,
-    );
+    mlog(`   ✅  Stocké en MongoDB — ${data.sensorType}: ${data.value} ${data.unit}`);
   } catch (err) {
-    console.error("❌ [MQTT] Erreur traitement message:", err.message);
-    // Continue processing other messages even if one fails
+    console.error(`❌ [MQTT BACKEND] Erreur traitement message (${topic}):`, err.message);
   }
 };
 
@@ -160,4 +177,5 @@ const startMQTTService = () => {
   return client;
 };
 
-module.exports = { startMQTTService };
+module.exports = { startMQTTService, getLatestEnvByZone: () => latestEnvByZone };
+

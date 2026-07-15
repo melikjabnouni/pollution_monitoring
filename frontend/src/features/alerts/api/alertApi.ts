@@ -21,11 +21,10 @@ type RawAlert = Partial<Alert> & {
 function normalizeSeverity(raw: unknown): AlertSeverity {
   const s = String(raw ?? '').toLowerCase()
   if (s === 'critical') return 'critical'
-  // 'high' is treated as critical in the frontend (escalated state)
-  if (s === 'high') return 'critical'
-  if (s === 'warning') return 'warning'
-  if (s === 'info') return 'info'
-  return 'info'
+  if (s === 'warning')  return 'warning'
+  // legacy 'high' values in DB are treated as critical
+  if (s === 'high')     return 'critical'
+  return 'warning'  // safe default — no 'info' severity in new logic
 }
 
 function normalizeType(raw: unknown): AlertType {

@@ -642,6 +642,8 @@ class AggregationService {
         zoneId: filters.zoneId || null,
         polluants: [],
         globalIPE: null,
+        rco2: null,
+        rco2Detail: null,
       };
 
       for (const agg of aggregates) {
@@ -684,10 +686,6 @@ class AggregationService {
           : 0;
       summary.emj = emj;
       summary.ipe = Number(summary.globalIPE ?? 0);
-      // rco2 is now extracted from CO2 aggregate above (or remains null if not available)
-      if (summary.rco2 === undefined) {
-        summary.rco2 = null;
-      }
       summary.timestamp = new Date().toISOString();
 
       // Recalcul live IPE (intègre le TD) et RCO₂ mensuel vs M-1

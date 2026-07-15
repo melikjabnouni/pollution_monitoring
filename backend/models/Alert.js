@@ -21,7 +21,7 @@ const AlertSchema = new mongoose.Schema(
     },
     severity: {
       type: String,
-      enum: ["Warning", "High", "Critical"],
+      enum: ["Warning", "Critical"],
       required: true,
     },
     type: {

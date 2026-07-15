@@ -28,8 +28,8 @@ export function AlertDetailModal({ alert, open, onClose }: AlertDetailModalProps
   }
 
   const handleEscalate = async () => {
-    const newSeverity = alert.severity === 'warning' ? 'HIGH' : 'CRITICAL'
-    await escalate.mutateAsync({ id: alert.id, newSeverity, reason: 'Escaladé depuis le modal' })
+    // warning → critical (direct, no intermediate level)
+    await escalate.mutateAsync({ id: alert.id, newSeverity: 'critical', reason: 'Escaladé depuis le modal' })
   }
 
   const handleResolve = async () => {
@@ -39,9 +39,8 @@ export function AlertDetailModal({ alert, open, onClose }: AlertDetailModalProps
 
   const severityColor = {
     critical: 'danger',
-    warning: 'warning',
-    info: 'info',
-  }[alert.severity] as 'warning' | 'danger' | 'info'
+    warning:  'warning',
+  }[alert.severity] as 'warning' | 'danger'
 
   const typeLabel = {
     threshold_breach: 'Dépassement de seuil',

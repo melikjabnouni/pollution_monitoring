@@ -11,6 +11,7 @@ import { HistoryChart } from '@/components/charts/HistoryChart/HistoryChart'
 import { MTDTrendChart } from '@/components/charts/MTDTrendChart/MTDTrendChart'
 import { ENVIRONMENT_PARAMS, type EnvParamCode } from '@/lib/constants/environment'
 import { statusFromRange } from '@/lib/utils/colorUtils'
+import { getLatestEnvValues } from '@/features/websocket/applyWSMessage'
 import { AlertList } from '@/components/alerts/AlertList/AlertList'
 import { Card } from '@/components/ui/Card/Card'
 import { Skeleton } from '@/components/ui/Skeleton/Skeleton'
@@ -29,7 +30,7 @@ import { formatKpiTarget } from '@/features/kpi/utils/kpiFormatters'
 import { calculateRCO2GoalAttainment } from '@/features/kpi/utils/kpiCalculations'
 import { useSites } from '@/features/sites/hooks/useSites'
 import { useAlerts } from '@/features/alerts/hooks/useAlerts'
-import { useLatestReadings } from '@/features/readings/hooks/useReadings'
+import { useLatestReadings, useRecentReadings } from '@/features/readings/hooks/useReadings'
 import { useSelectionStore } from '@/store/selectionStore'
 import { getKPIStatus, type KPIKind } from '@/features/kpi/utils/kpiCalculations'
 import { KPI_TARGETS } from '@/lib/constants/kpiTargets'
@@ -95,6 +96,10 @@ export default function Overview() {
   const sites = useSites({ pageSize: 100 })
   const alerts = useAlerts({ pageSize: 5, status: 'open' })
   const latest = useLatestReadings(queryParams)
+  // Separate call for chart history — needs multiple time-distributed readings
+  // not just one per pollutant. Uses /api/readings (flat) with last 30 min.
+  const thirtyMinAgo = useMemo(() => new Date(Date.now() - 30 * 60 * 1000).toISOString(), [])
+  const recentReadings = useRecentReadings({ ...queryParams, from: thirtyMinAgo, limit: 500 })
 
   type MetricSelection = PollutantCode | EnvParamCode | 'all'
 
@@ -208,24 +213,36 @@ export default function Overview() {
 
   const latestByPollutant = useMemo(() => {
     const map: Record<string, number> = {}
-    latest.data?.forEach((r) => {
-      const measurements = r?.measurements
-      if (!measurements || typeof measurements !== 'object') return
-      for (const [code, m] of Object.entries(measurements)) {
-        if (m && (!(code in map) || m.value > (map[code] ?? 0))) map[code] = m.value
+    if (!latest.data || latest.data.length === 0) {
+      // Fallback: use most recent point from recentReadings if latest is empty
+      if (recentReadings.data && recentReadings.data.length > 0) {
+        const newestBucket = recentReadings.data[0]
+        if (newestBucket?.measurements) {
+          for (const [code, m] of Object.entries(newestBucket.measurements)) {
+            if (m && typeof m.value === 'number') map[code] = m.value
+          }
+        }
       }
-    })
+      return map
+    }
+    // latest.data[0] is the most recent bucket — one value per pollutant.
+    const newestBucket = latest.data[0]
+    if (newestBucket?.measurements) {
+      for (const [code, m] of Object.entries(newestBucket.measurements)) {
+        if (m && typeof m.value === 'number') map[code] = m.value
+      }
+    }
     return map
-  }, [latest.data])
+  }, [latest.data, recentReadings.data])
 
   const history = useMemo(() => {
-    if (!latest.data || latest.data.length === 0) return []
+    if (!recentReadings.data || recentReadings.data.length === 0) return []
     const pollutants: PollutantCode[] = ['CO2', 'NOX', 'SO2', 'PM25', 'PM10']
     return pollutants.map((code) => ({
       code,
       label: POLLUTANTS[code].label,
       color: POLLUTANTS[code].color,
-      points: latest
+      points: recentReadings
         .data!.slice()
         .reverse()
         .map((r) => ({
@@ -234,7 +251,20 @@ export default function Overview() {
         })),
       threshold: TUNISIA_DECRET_LIMITS[code]?.limit,
     }))
-  }, [latest.data])
+  }, [recentReadings.data])
+
+  const pollutantTrends = useMemo(() => {
+    if (!recentReadings.data || recentReadings.data.length === 0) return {}
+
+    const series: Partial<Record<PollutantCode, number[]>> = {}
+    for (const code of POLLUTANT_CODES) {
+      series[code] = recentReadings.data
+        .slice()
+        .reverse()
+        .map((reading) => reading.measurements[code]?.value ?? 0)
+    }
+    return series
+  }, [recentReadings.data])
 
   const filteredHistory = useMemo(() => {
     const inVisible = (c: string) => visiblePollutants.has(c as PollutantCode)
@@ -246,13 +276,13 @@ export default function Overview() {
     const match = history.find((s) => s.code === pollutantCode)
     if (match) return [match]
     const meta = POLLUTANTS[pollutantCode]
-    if (!meta || !latest.data || latest.data.length === 0) return []
+    if (!meta || !recentReadings.data || recentReadings.data.length === 0) return []
     return [
       {
         code: pollutantCode,
         label: meta.label,
         color: meta.color,
-        points: latest.data
+        points: recentReadings.data
           .slice()
           .reverse()
           .map((r) => ({
@@ -262,7 +292,7 @@ export default function Overview() {
         threshold: TUNISIA_DECRET_LIMITS[pollutantCode]?.limit,
       },
     ]
-  }, [history, selectedMetric, latest.data, visiblePollutants])
+  }, [history, selectedMetric, recentReadings.data, visiblePollutants])
 
   const currentDate = new Date()
   const currentYear = currentDate.getFullYear()
@@ -372,8 +402,8 @@ export default function Overview() {
   )
 
   const envSeries = useMemo(() => {
-    if (!latest.data || latest.data.length === 0) return []
-    return latest.data
+    if (!recentReadings.data || recentReadings.data.length === 0) return []
+    return recentReadings.data
       .slice()
       .reverse()
       .map((r) => {
@@ -392,7 +422,7 @@ export default function Overview() {
           humidity: Number.isFinite(rawHum) ? (rawHum as number) : undefined,
         }
       })
-  }, [latest.data])
+  }, [recentReadings.data])
 
   const latestEnv = useMemo(() => {
     const last = envSeries[envSeries.length - 1]
@@ -421,10 +451,8 @@ export default function Overview() {
   const rco2Detail = summary.data?.rco2Detail
   const rco2CurrentAvg = rco2Detail?.currentAvg ?? latestByPollutant.CO2 ?? 0
   const rco2PreviousAvg = rco2Detail?.previousAvg ?? 0
-  const rco2Attainment =
-    rco2Detail?.goalAttainmentPct ??
-    calculateRCO2GoalAttainment(rco2Value, targets.RCO2)
-  const rco2GoalMet = rco2Value <= targets.RCO2
+  const rco2Attainment = calculateRCO2GoalAttainment(rco2Value, targets.RCO2)
+  const rco2GoalMet = rco2Value >= targets.RCO2
   const baselineCo2 = config.data?.baseline?.CO2 ?? 650
 
   return (
@@ -433,6 +461,35 @@ export default function Overview() {
         title="Vue d’ensemble"
         subtitle={`Période · ${formatDate(new Date(), 'LLLL yyyy')} — Mise à jour en temps réel`}
       />
+
+      {/* Environmental conditions bar — above KPIs */}
+      <div className="card flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2.5">
+        <span className="text-[10px] font-semibold uppercase tracking-widest text-text-tertiary">
+          Conditions ambiantes
+        </span>
+        <div className="h-4 w-px bg-border" aria-hidden="true" />
+        {(Object.keys(ENVIRONMENT_PARAMS) as EnvParamCode[]).map((code) => {
+          const param = ENVIRONMENT_PARAMS[code]
+          const envKey = code === 'TEMPERATURE' ? 'temperature' : 'humidity'
+          const wsEnv = getLatestEnvValues()
+          const wsValue = Object.values(wsEnv).find(z => z[envKey] !== undefined)?.[envKey]
+          const value = wsValue ?? latestEnv[envKey]
+          return (
+            <div key={code} className="flex items-center gap-1.5">
+              <span
+                className="inline-block h-2 w-2 flex-shrink-0 rounded-full"
+                style={{ backgroundColor: param.color }}
+                aria-hidden="true"
+              />
+              <span className="text-[11px] font-medium text-text-secondary">{param.label}</span>
+              <span className="text-sm font-bold tabular-nums" style={{ color: param.color }}>
+                {value !== undefined ? formatNumber(value, 1) : '—'}
+              </span>
+              <span className="text-[11px] text-text-tertiary">{param.unit}</span>
+            </div>
+          )
+        })}
+      </div>
 
       {/* KPI row — compact horizontal */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -655,7 +712,7 @@ export default function Overview() {
             <>
               <ChartWrapper
                 title="Variation mensuelle CO₂ (RCO₂)"
-                subtitle={`Vs mois précédent · cible ≤ ${formatKpiTarget(
+                subtitle={`Vs mois précédent · cible ≥ ${formatKpiTarget(
                   targets.RCO2,
                   'RCO2',
                   1,
@@ -715,7 +772,7 @@ export default function Overview() {
                     <div className="flex justify-between gap-2">
                       <span className="text-text-secondary">Cible</span>
                       <span className="font-medium text-text-primary">
-                        ≤ {formatKpiTarget(targets.RCO2, 'RCO2', 1)} %
+                        ≥ {formatKpiTarget(targets.RCO2, 'RCO2', 1)} %
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -764,43 +821,12 @@ export default function Overview() {
             code={code}
             value={latestByPollutant[code] ?? 0}
             limit={TUNISIA_DECRET_LIMITS[code]?.limit ?? 100}
-            trend={latest.data
-              ?.slice(0, 20)
-              .map((r) => r.measurements[code]?.value ?? 0)
-              .reverse()}
+            trend={pollutantTrends[code]}
             onClick={() => handleMetricClick(code)}
             selected={selectedMetric === code}
           />
         ))}
 
-        {/* Environmental parameters — same card, range-based status */}
-        {(Object.keys(ENVIRONMENT_PARAMS) as EnvParamCode[]).map((code) => {
-          const param = ENVIRONMENT_PARAMS[code]
-          const value = latestEnv[code === 'TEMPERATURE' ? 'temperature' : 'humidity'] ?? 0
-          const trend = envSeries
-            .slice(-20)
-            .map((p) => (code === 'TEMPERATURE' ? (p.temperature ?? 0) : (p.humidity ?? 0)))
-          return (
-            <PollutantCard
-              key={code}
-              code={code}
-              value={value}
-              min={param.normalRange[0]}
-              limit={param.normalRange[1]}
-              limitLabel="Plage normale"
-              status={statusFromRange(value, param.normalRange)}
-              trend={trend.length > 1 ? trend : undefined}
-              meta={{
-                label: param.label,
-                longLabel: param.longLabel,
-                unit: param.unit,
-                color: param.color,
-              }}
-              onClick={() => handleMetricClick(code)}
-              selected={selectedMetric === code}
-            />
-          )
-        })}
       </div>
 
       {/* History + Alerts */}

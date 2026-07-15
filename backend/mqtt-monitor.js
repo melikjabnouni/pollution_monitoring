@@ -33,27 +33,25 @@ const C = {
 
 // ── Niveau → style ────────────────────────────────────────────
 const LEVEL_STYLE = {
-  normal:   { color: C.green,   icon: "🟢", label: "NORMAL   " },
-  warning:  { color: C.yellow,  icon: "🟡", label: "WARNING  " },
-  high:     { color: C.magenta, icon: "🟠", label: "HIGH     " },
-  critical: { color: C.red,     icon: "🔴", label: "CRITICAL " },
+  normal:   { color: C.green,  icon: "🟢", label: "NORMAL   " },
+  warning:  { color: C.yellow, icon: "🟡", label: "WARNING  " },
+  critical: { color: C.red,    icon: "🔴", label: "CRITICAL " },
 };
 
-// ── Seuils indicatifs pour évaluer le niveau côté backend ─────
+// Indicative thresholds: warning = 80% VLE, critical = 120% VLE
 const LIMITS = {
-  CO2:  { warning: 640,  high: 800,  critical: 960  },
-  NOX:  { warning: 400,  high: 500,  critical: 600  },
-  SO2:  { warning: 240,  high: 300,  critical: 360  },
-  PM25: { warning: 12,   high: 25,   critical: 50   },
-  PM10: { warning: 15,   high: 30,   critical: 60   },
-  COV:  { warning: 88,   high: 110,  critical: 132  },
+  CO2:  { warning: 640,  critical: 960  },
+  NOX:  { warning: 400,  critical: 600  },
+  SO2:  { warning: 240,  critical: 360  },
+  PM25: { warning: 10,   critical: 15   },
+  PM10: { warning: 18,   critical: 27   },
+  COV:  { warning: 88,   critical: 132  },
 };
 
 function detectLevel(sensorType, value) {
   const limit = LIMITS[sensorType?.toUpperCase()];
   if (!limit) return "normal";
   if (value >= limit.critical) return "critical";
-  if (value >= limit.high)     return "high";
   if (value >= limit.warning)  return "warning";
   return "normal";
 }
@@ -63,7 +61,7 @@ let stats = {
   received: 0,
   processed: 0,
   errors: 0,
-  alerts: { warning: 0, high: 0, critical: 0 },
+  alerts: { warning: 0, critical: 0 },
   byZone: {},
   byPollutant: {},
   startTime: Date.now(),
@@ -108,7 +106,6 @@ function printMessage(topic, data) {
 
   // Alertes
   if (level === "warning")  stats.alerts.warning++;
-  if (level === "high")     stats.alerts.high++;
   if (level === "critical") stats.alerts.critical++;
 
   // Ring buffer
@@ -196,9 +193,8 @@ function printStats() {
   console.log(separator("─", 55));
 
   // Alertes déclenchées
-  console.log(`  Alertes générées :`);
+  console.log(`  Alertes generees :`);
   console.log(`    🟡 Warning  : ${C.yellow}${String(stats.alerts.warning).padStart(5)}${C.reset}`);
-  console.log(`    🟠 High     : ${C.magenta}${String(stats.alerts.high).padStart(5)}${C.reset}`);
   console.log(`    🔴 Critical : ${C.red}${String(stats.alerts.critical).padStart(5)}${C.reset}`);
   console.log(separator("─", 55));
 

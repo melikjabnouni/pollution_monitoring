@@ -106,19 +106,19 @@ Score(p) = max(0, 1 - (C_moy - VLE) / VLE)  si C_moy > VLE
 
 **Formule :**
 ```
-RCO2 = [(EMJ(T) - EMJ(T0)) / EMJ(T0)] × 100
+RCO2 = [(EMJ(T0) - EMJ(T)) / EMJ(T0)] × 100
 ```
 
 **Où :**
 - `EMJ(T)` = Émission période actuelle
 - `EMJ(T0)` = Émission période référence
 
-**Objectif réglementaire :** ≤ -5% / trimestre (réduction)
+**Objectif réglementaire :** ≥ +5% / trimestre (réduction)
 
 **Exemple :**
 - EMJ(T0) = 30 kg/jour (trimestre précédent)
 - EMJ(T) = 27 kg/jour (trimestre actuel)
-- RCO2 = [(27 - 30) / 30] × 100 = -10% ✅ Conforme
+- RCO2 = [(30 - 27) / 30] × 100 = +10% ✅ Conforme
 
 ---
 
@@ -180,7 +180,7 @@ Configuration globale du site.
   targets: {                    // Objectifs KPI
     tauxDepassement: 2.0,       // %
     ipe: 95,                    // /100
-    reductionCO2: -5.0          // %
+    reductionCO2: 5.0           // %
   },
   
   location: {

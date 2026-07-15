@@ -9,7 +9,7 @@ export interface ForecastPollutant {
   unit: string | null
   regulatoryLimit: number | null
   exceedsRegulatory: boolean
-  severity: 'Warning' | 'High' | 'Critical' | null
+  severity: 'Warning' | 'Critical' | null
 }
 
 export interface ForecastStep {
@@ -42,7 +42,7 @@ export interface AnomalyDetection {
   anomalyScore: number
   prediction: number
   scoreThreshold: number
-  severity: 'Warning' | 'High' | 'Critical' | null
+  severity: 'Warning' | 'Critical' | null
   featureCols: string[]
   featureValues: number[]
   alertSource: string

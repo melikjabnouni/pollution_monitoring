@@ -11,7 +11,6 @@ const SEVERITY_OPTIONS: SelectOption<AlertSeverity | ''>[] = [
   { value: '', label: 'Toutes sévérités' },
   { value: 'critical', label: 'Critique' },
   { value: 'warning', label: 'Alerte' },
-  { value: 'info', label: 'Info' },
 ]
 
 const STATUS_OPTIONS: SelectOption<AlertStatus | ''>[] = [

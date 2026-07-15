@@ -119,15 +119,19 @@ function getSensorId(s: BackendReading['sensorId']): string {
 
 /**
  * Collapse the flat per-pollutant rows into `Reading` objects grouped by
- * (10-second timestamp, node). Each group exposes a `measurements` map
- * keyed by pollutant code (CO2, NOX, …), which is the shape the Overview
- * page consumes.
+ * (30s timestamp bucket, node). Each group exposes a `measurements` map
+ * keyed by pollutant code (CO2, NOX, …).
+ *
+ * The backend /latest endpoint now returns one row per pollutant (grouped
+ * by PolluantId), so bucketing will almost always produce a single group.
+ * We keep the bucketing for backward compatibility but always take the
+ * first (most recent) occurrence of each code per bucket.
  */
 function adaptReadings(rows: BackendReading[]): Reading[] {
   if (!Array.isArray(rows)) return []
 
   const groups = new Map<string, Reading>()
-  const BUCKET = 30_000 // 30 seconds — matches the slowest simulator interval (NOX/SO2/COV)
+  const BUCKET = 30_000
 
   for (const row of rows) {
     if (!row || typeof row.value !== 'number') continue
@@ -136,7 +140,19 @@ function adaptReadings(rows: BackendReading[]): Reading[] {
     if (Number.isNaN(ts.getTime())) continue
 
     const bucket = new Date(Math.floor(ts.getTime() / BUCKET) * BUCKET).toISOString()
-    const nodeId = row.nodeId ?? ''
+
+    // Normalize nodeId — MongoDB ObjectId arrives as an object via JSON,
+    // toString() gives "new ObjectId(...)" instead of the hex string.
+    // Always extract the actual 24-char hex string to avoid split keys.
+    const rawNodeId = row.nodeId
+    const nodeId: string =
+      rawNodeId == null                          ? '' :
+      typeof rawNodeId === 'string'              ? rawNodeId :
+      typeof (rawNodeId as {$oid?: string}).$oid === 'string' ? (rawNodeId as {$oid: string}).$oid :
+      typeof (rawNodeId as {id?: string}).id     === 'string' ? (rawNodeId as {id: string}).id :
+      String((rawNodeId as {toString?: () => string}).toString?.() ?? '')
+        .replace(/^new ObjectId\('(.+)'\)$/, '$1')
+
     const key = `${bucket}|${nodeId}`
 
     let reading = groups.get(key)
@@ -151,17 +167,13 @@ function adaptReadings(rows: BackendReading[]): Reading[] {
       groups.set(key, reading)
     }
 
-    // Handle PolluantId as either object or string ID
     const pollutant = getPollutantObject(row.PolluantId)
     let pollutantName = pollutant?.name
 
-    // If PolluantId is a string ID and we don't have the name, we can use unit hints
-    // from the row itself (backend already includes unit for latest readings)
     if (!pollutantName && typeof row.PolluantId === 'string' && row.unit) {
-      // Map units to pollutant names as fallback
       const unitMap: Record<string, string> = {
         ppm: 'CO2',
-        'mg/Nm³': 'NOX', // or SO2, COV - ambiguous but will work
+        'mg/Nm³': 'NOX',
         'µg/m³': 'PM25',
         '°C': 'TEMPERATURE',
         '%RH': 'HUMIDITY',
@@ -173,10 +185,8 @@ function adaptReadings(rows: BackendReading[]): Reading[] {
     const code = normalizePollutantCode(pollutantName)
     if (!code) continue
 
-    // Keep the max (latest bucket already ensures time grouping; if the same
-    // pollutant appears twice in one 30s window, we take the higher value).
-    const existing = reading.measurements[code]
-    if (!existing || row.value > existing.value) {
+    // First occurrence wins — rows sorted newest-first so first = most recent.
+    if (!reading.measurements[code]) {
       reading.measurements[code] = {
         value: row.value,
         unit: row.unit ?? pollutant?.unit ?? '',
@@ -266,5 +276,20 @@ export const readingApi = {
         [code]: { value: p.avg, unit: '' },
       },
     }))
+  },
+
+  /**
+   * GET /api/readings — flat raw readings for the Overview sparkline/curve.
+   * Returns up to `limit` readings sorted by timestamp DESC, then adapted
+   * into bucketed Reading objects so the chart has multiple time points.
+   */
+  async recent(params: ReadingQuery = {}): Promise<Reading[]> {
+    const qp = await buildQuery(params, 500)
+    const resp = await api.get<ApiSuccess<BackendReading[]>>(
+      endpoints.readings.base,
+      { params: qp },
+    )
+    const rows = unwrap(resp.data) ?? []
+    return adaptReadings(rows as BackendReading[])
   },
 }

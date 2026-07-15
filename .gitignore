@@ -56,3 +56,12 @@ build/
 # Runtime uploads and generated reports
 backend/uploads/
 backend/test-report-*.txt
+rapport/
+.kiro/
+rapport/*.html
+
+# Temporary backend diagnostics / one-off helpers
+backend/scripts/debug-*.js
+backend/scripts/diag-*.js
+backend/scripts/test-*.js
+backend/scripts/fix-*.js

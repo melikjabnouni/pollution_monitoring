@@ -9,10 +9,10 @@ const aggregateDataRepository = require("../repositories/AggregateDataRepository
 const siteConfigRepository = require("../repositories/SiteConfigRepository");
 const polluantRepository = require("../repositories/PolluantRepository");
 
-function normalizeRco2Target(value, fallback = -5) {
+function normalizeRco2Target(value, fallback = 5) {
   const n = Number(value ?? fallback);
   if (!Number.isFinite(n)) return fallback;
-  return n > 0 ? -n : n;
+  return Math.abs(n);
 }
 
 class KPIController {
@@ -360,21 +360,14 @@ class KPIController {
           polluant &&
           (polluant.name === "CO2" || polluant.name === "CO2e")
         ) {
-          const hasValidRco2 = history.some(
-            (row) =>
-              row?.reductionPct != null &&
-              Number.isFinite(Number(row.reductionPct)),
+          const live = await kpiService.buildLiveMonthlyRco2History(
+            polluantId,
+            siteId,
+            zoneId || null,
+            maxLimit,
           );
-          if (history.length === 0 || !hasValidRco2) {
-            const live = await kpiService.buildLiveMonthlyRco2History(
-              polluantId,
-              siteId,
-              zoneId || null,
-              maxLimit,
-            );
-            if (live.length > 0) {
-              history = live;
-            }
+          if (live.length > 0) {
+            history = live;
           }
         }
       }
@@ -479,7 +472,7 @@ class KPIController {
             targets: {
               TD: 2,
               IPE: 95,
-              RCO2: -5,
+              RCO2: 5,
               EMJ: null,
             },
             baseline: { CO2: 650 },

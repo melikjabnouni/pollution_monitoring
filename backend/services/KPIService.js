@@ -12,10 +12,10 @@ const readingRepository = require("../repositories/ReadingRepository");
 const polluantRepository = require("../repositories/PolluantRepository");
 const siteConfigRepository = require("../repositories/SiteConfigRepository");
 
-function normalizeRco2TargetValue(value, fallback = -5) {
+function normalizeRco2TargetValue(value, fallback = 5) {
   const n = Number(value ?? fallback);
   if (!Number.isFinite(n)) return fallback;
-  return n > 0 ? -n : n;
+  return n < 0 ? -n : n; // toujours positif : objectif = réduction ≥ +5 %
 }
 const sensorNodeRepository = require("../repositories/SensorNodeRepository");
 const Reading = require("../models/Reading");
@@ -361,10 +361,15 @@ class KPIService {
     }
   }
 
-  calculateRCO2GoalAttainment(reductionPct, targetReductionPct = -5) {
+  /**
+   * Taux d'atteinte de l'objectif RCO₂.
+   * Convention positive : reductionPct > 0 = réduction réelle.
+   * Ex. objectif +5 %, réel +3,2 % → atteinte = 64 %.
+   */
+  calculateRCO2GoalAttainment(reductionPct, targetReductionPct = 5) {
     const target = Math.abs(Number(targetReductionPct) || 5);
     if (target <= 0) return 100;
-    const achievedReduction = -Number(reductionPct);
+    const achievedReduction = Number(reductionPct); // positif = bonne réduction
     if (!Number.isFinite(achievedReduction) || achievedReduction <= 0) return 0;
     return Math.min(
       100,
@@ -373,8 +378,8 @@ class KPIService {
   }
 
   /**
-   * RCO₂ mensuel : variation EMJ (ou concentration moyenne) vs mois précédent.
-   * Objectif typique : ≤ -5 % par rapport au mois M-1.
+   * RCO₂ mensuel : taux de réduction EMJ vs mois précédent.
+   * Convention positive : objectif ≥ +5 % par rapport au mois M-1.
    */
   async calculateRCO2MonthOverMonth(
     polluantId,
@@ -384,7 +389,7 @@ class KPIService {
     const config = await siteConfigRepository.getActiveConfig();
     const goalTargetPct = normalizeRco2TargetValue(
       config?.targets?.reductionCO2,
-      -5,
+      5, // défaut +5 % (convention positive)
     );
 
     const currentStart = new Date(
@@ -399,7 +404,7 @@ class KPIService {
     prevEnd.setMilliseconds(-1);
     const prevStart = new Date(prevEnd.getFullYear(), prevEnd.getMonth(), 1);
 
-    const [currentStats, prevStats, rco2Result] = await Promise.all([
+    const [currentStats, prevStats] = await Promise.all([
       readingRepository.aggregateByPolluantPeriod(
         polluantId,
         currentStart,
@@ -408,14 +413,6 @@ class KPIService {
       ),
       readingRepository.aggregateByPolluantPeriod(
         polluantId,
-        prevStart,
-        prevEnd,
-        nodeIdFilter,
-      ),
-      this.calculateRCO2(
-        polluantId,
-        currentStart,
-        currentEnd,
         prevStart,
         prevEnd,
         nodeIdFilter,
@@ -424,20 +421,23 @@ class KPIService {
 
     const currentAvg = currentStats?.avgValue ?? 0;
     const previousAvg = prevStats?.avgValue ?? 0;
+    const reductionPct =
+      previousAvg === 0 ? 0 : ((previousAvg - currentAvg) / previousAvg) * 100;
+    const reductionAbsolute = previousAvg - currentAvg;
     const goalAttainmentPct = this.calculateRCO2GoalAttainment(
-      rco2Result.reductionPct,
+      reductionPct,
       goalTargetPct,
     );
 
     return {
-      reductionPct: rco2Result.reductionPct,
+      reductionPct: parseFloat(reductionPct.toFixed(2)),
       goalAttainmentPct,
       goalTargetPct,
       currentAvg: parseFloat(Number(currentAvg).toFixed(2)),
       previousAvg: parseFloat(Number(previousAvg).toFixed(2)),
-      currentEmission: rco2Result.currentEmission,
-      referenceEmission: rco2Result.referenceEmission,
-      reductionAbsolute: rco2Result.reductionAbsolute,
+      currentEmission: parseFloat(Number(currentAvg).toFixed(2)),
+      referenceEmission: parseFloat(Number(previousAvg).toFixed(2)),
+      reductionAbsolute: parseFloat(Number(reductionAbsolute).toFixed(2)),
       currentPeriodStart: currentStart,
       currentPeriodEnd: currentEnd,
       referencePeriodStart: prevStart,
@@ -446,12 +446,12 @@ class KPIService {
   }
 
   /**
-   * KPI 4 : RÉDUCTION ESTIMÉE CO2 (RCO2) — variation EMJ vs période précédente
-   * Formule : RCO2 = [(EMJ(T) - EMJ(T0)) / EMJ(T0)] × 100
+   * KPI 4 : RÉDUCTION ESTIMÉE CO2 (RCO2) — taux de réduction EMJ vs période précédente
+   * Formule : RCO2 = [(EMJ(T0) - EMJ(T)) / EMJ(T0)] × 100
    * Où :
-   *   - EMJ(T) = émission période actuelle
+   *   - EMJ(T)  = émission période actuelle
    *   - EMJ(T0) = émission période référence
-   * Objectif : ≤ -5% / trimestre (réduction)
+   * Convention : résultat POSITIF = réduction ; objectif ≥ +5 % / trimestre
    *
    * @param {String} polluantId - ID du polluant (généralement CO2)
    * @param {Date} currentPeriodStart - Début période actuelle
@@ -497,9 +497,10 @@ class KPIService {
         };
       }
 
-      // RCO2 = [(EMJ(T) - EMJ(T0)) / EMJ(T0)] × 100
+      // RCO2 = [(EMJ(T0) - EMJ(T)) / EMJ(T0)] × 100
+      // Convention positive : résultat > 0 = réduction ; objectif ≥ +5 %
       const reductionPct =
-        ((currentEMJ.emissionKgDay - referenceEMJ.emissionKgDay) /
+        ((referenceEMJ.emissionKgDay - currentEMJ.emissionKgDay) /
           referenceEMJ.emissionKgDay) *
         100;
 

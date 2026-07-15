@@ -1,435 +1,148 @@
 /**
  * SERVICE : PDF GENERATOR
- * Génère des rapports PDF avec graphiques et données de compliance
+ * Génère des rapports PDF — layout professionnel une page A4
  * Utilise Puppeteer pour convertir HTML en PDF
  */
 
 const puppeteer = require('puppeteer');
 const fs = require('fs').promises;
 const path = require('path');
-const { ChartJSNodeCanvas } = require('chartjs-node-canvas');
 
 class PdfGeneratorService {
   constructor() {
     this.uploadsDir = path.join(__dirname, '../uploads/reports');
-    this.chartRenderer = new ChartJSNodeCanvas({ width: 800, height: 400 });
   }
 
-  /**
-   * Initialise le dossier uploads si nécessaire
-   */
   async ensureUploadsDir() {
-    try {
-      await fs.access(this.uploadsDir);
-    } catch {
-      await fs.mkdir(this.uploadsDir, { recursive: true });
-    }
+    try { await fs.access(this.uploadsDir); }
+    catch { await fs.mkdir(this.uploadsDir, { recursive: true }); }
   }
 
-  /**
-   * Génère un graphique IPE en base64
-   */
-  async generateIPEChart(ipeScore, polluantScores) {
-    const configuration = {
-      type: 'bar',
-      data: {
-        labels: Object.keys(polluantScores),
-        datasets: [{
-          label: 'Score par polluant (%)',
-          data: Object.values(polluantScores),
-          backgroundColor: [
-            'rgba(255, 99, 132, 0.7)',
-            'rgba(54, 162, 235, 0.7)',
-            'rgba(255, 206, 86, 0.7)',
-            'rgba(75, 192, 192, 0.7)',
-            'rgba(153, 102, 255, 0.7)',
-          ],
-        }],
-      },
-      options: {
-        scales: {
-          y: {
-            beginAtZero: true,
-            max: 100,
-          },
-        },
-        plugins: {
-          legend: { display: false },
-          title: {
-            display: true,
-            text: `Score IPE Global : ${ipeScore}/100`,
-            font: { size: 16 },
-          },
-        },
-      },
-    };
-
-    const imageBuffer = await this.chartRenderer.renderToBuffer(configuration);
-    return `data:image/png;base64,${imageBuffer.toString('base64')}`;
-  }
-
-  /**
-   * Génère un graphique de tendance temporelle
-   */
-  async generateTrendChart(trendData) {
-    if (!trendData || trendData.length === 0) {
-      return null;
-    }
-
-    const configuration = {
-      type: 'line',
-      data: {
-        labels: trendData.map(d => new Date(d.date).toLocaleDateString('fr-FR')),
-        datasets: [{
-          label: 'IPE quotidien',
-          data: trendData.map(d => d.value),
-          borderColor: 'rgb(75, 192, 192)',
-          backgroundColor: 'rgba(75, 192, 192, 0.2)',
-          tension: 0.1,
-        }],
-      },
-      options: {
-        scales: {
-          y: {
-            beginAtZero: true,
-            max: 100,
-          },
-        },
-        plugins: {
-          title: {
-            display: true,
-            text: 'Évolution IPE sur la période',
-            font: { size: 14 },
-          },
-        },
-      },
-    };
-
-    const imageBuffer = await this.chartRenderer.renderToBuffer(configuration);
-    return `data:image/png;base64,${imageBuffer.toString('base64')}`;
-  }
-
-  /**
-   * Génère le template HTML du rapport
-   */
   generateHtmlTemplate(reportData) {
     const {
-      title,
-      periodStart,
-      periodEnd,
-      overallScore,
-      polluantScores,
-      breachCount,
-      complianceData,
-      ipeChartBase64,
-      trendChartBase64,
-      generatedAt,
-      td,
-      rco2,
-      kpiTargets,
+      title, periodStart, periodEnd, overallScore, polluantScores,
+      breachCount, complianceData, generatedAt, td, rco2, kpiTargets,
       regulationRef = 'Décret 2018-928',
     } = reportData;
 
-    const ipeTarget = kpiTargets?.ipe ?? 95;
-    const tdTarget = kpiTargets?.td ?? 2;
-    const rco2Target = kpiTargets?.rco2 ?? -5;
+    const ipeTarget  = kpiTargets?.ipe  ?? 95;
+    const tdTarget   = kpiTargets?.td   ?? 2;
+    const rco2Target = kpiTargets?.rco2 ?? 5;
 
-    const formatDate = (date) => new Date(date).toLocaleDateString('fr-FR', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
+    const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric' });
+    const fmtLong = (d) => new Date(d).toLocaleDateString('fr-FR', { day:'numeric', month:'long', year:'numeric' });
+
+    const ipeOk  = overallScore >= ipeTarget;
+    const ipeCol = ipeOk ? '#16a34a' : '#dc2626';
+    const ipeBg  = ipeOk ? '#dcfce7' : '#fee2e2';
+
+    /* Pills */
+    const pills = Object.entries(polluantScores || {}).map(([name, score]) => {
+      const ok  = score >= ipeTarget;
+      const bg  = ok ? '#dcfce7' : score >= ipeTarget * 0.85 ? '#fef9c3' : '#fee2e2';
+      const col = ok ? '#15803d' : score >= ipeTarget * 0.85 ? '#a16207' : '#b91c1c';
+      return `<span style="display:inline-flex;align-items:center;gap:4px;background:${bg};color:${col};border-radius:20px;padding:2px 9px;font-size:10px;font-weight:700;white-space:nowrap;">${ok?'✓':'✗'} ${name} ${score}%</span>`;
+    }).join('');
+
+    /* Compliance rows */
+    const grouped = {};
+    (complianceData || []).forEach(item => {
+      const base = item.parameter.replace(/ \(.*\)/, '').trim();
+      if (!grouped[base]) grouped[base] = { limit: item.limit };
+      if (item.parameter.includes('moyenne')) grouped[base].avg = item;
+      else if (item.parameter.includes('max')) grouped[base].max = item;
+      else grouped[base].avg = item;
     });
+    const cRows = Object.entries(grouped).map(([pol, g], i) => {
+      const avg = g.avg?.value ?? '—';
+      const max = g.max?.value ?? '—';
+      const lim = g.limit ?? '—';
+      const ok  = (g.avg?.status === 'Conforme' || !g.avg) && (g.max?.status === 'Conforme' || !g.max);
+      const sc  = ok ? '#15803d' : '#b91c1c';
+      const sb  = ok ? '#dcfce7' : '#fee2e2';
+      const bg  = i % 2 === 0 ? '#fff' : '#f8fafc';
+      return `<tr style="background:${bg}"><td style="padding:3.5px 7px;font-weight:600;border-bottom:1px solid #e2e8f0">${pol}</td><td style="padding:3.5px 7px;text-align:center;border-bottom:1px solid #e2e8f0">${avg}</td><td style="padding:3.5px 7px;text-align:center;border-bottom:1px solid #e2e8f0">${max}</td><td style="padding:3.5px 7px;text-align:center;border-bottom:1px solid #e2e8f0">${lim}</td><td style="padding:3.5px 7px;text-align:center;border-bottom:1px solid #e2e8f0"><span style="background:${sb};color:${sc};padding:1px 7px;border-radius:10px;font-size:9px;font-weight:700">${ok?'✓ Conforme':'✗ Dépasse'}</span></td></tr>`;
+    }).join('');
 
-    const polluantRows = Object.entries(polluantScores || {})
-      .map(([name, score]) => {
-        const status = score >= ipeTarget ? '✓ Conforme' : score >= ipeTarget * 0.9 ? '⚠ Attention' : '✗ Non conforme';
-        const color = score >= ipeTarget ? '#10b981' : score >= ipeTarget * 0.9 ? '#f59e0b' : '#ef4444';
-        return `
-          <tr>
-            <td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">${name}</td>
-            <td style="padding: 12px; border-bottom: 1px solid #e5e7eb; text-align: center;">${score}%</td>
-            <td style="padding: 12px; border-bottom: 1px solid #e5e7eb; color: ${color}; font-weight: 600;">${status}</td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    const complianceRows = (complianceData || [])
-      .map(item => `
-        <tr>
-          <td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">${item.parameter}</td>
-          <td style="padding: 12px; border-bottom: 1px solid #e5e7eb; text-align: center;">${item.value}</td>
-          <td style="padding: 12px; border-bottom: 1px solid #e5e7eb; text-align: center;">${item.limit}</td>
-          <td style="padding: 12px; border-bottom: 1px solid #e5e7eb; text-align: center;">${item.status}</td>
-        </tr>
-      `)
-      .join('');
-
-    return `
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>${title || 'Rapport Environnemental'}</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      color: #1f2937;
-      line-height: 1.6;
-      padding: 40px;
-    }
-    .header {
-      border-bottom: 4px solid #3b82f6;
-      padding-bottom: 20px;
-      margin-bottom: 30px;
-    }
-    .header h1 {
-      color: #1e40af;
-      font-size: 28px;
-      margin-bottom: 10px;
-    }
-    .header .meta {
-      color: #6b7280;
-      font-size: 14px;
-    }
-    .section {
-      margin-bottom: 40px;
-    }
-    .section h2 {
-      color: #1e40af;
-      font-size: 20px;
-      margin-bottom: 15px;
-      border-left: 4px solid #3b82f6;
-      padding-left: 12px;
-    }
-    .kpi-box {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      padding: 30px;
-      border-radius: 12px;
-      text-align: center;
-      margin-bottom: 30px;
-    }
-    .kpi-box .score {
-      font-size: 64px;
-      font-weight: bold;
-      margin-bottom: 10px;
-    }
-    .kpi-box .label {
-      font-size: 18px;
-      opacity: 0.9;
-    }
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 20px;
-      margin-bottom: 30px;
-    }
-    .stat-card {
-      background: #f9fafb;
-      padding: 20px;
-      border-radius: 8px;
-      border-left: 4px solid #3b82f6;
-    }
-    .stat-card .value {
-      font-size: 32px;
-      font-weight: bold;
-      color: #1e40af;
-      margin-bottom: 5px;
-    }
-    .stat-card .label {
-      color: #6b7280;
-      font-size: 14px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background: white;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    }
-    thead {
-      background: #f3f4f6;
-    }
-    th {
-      padding: 12px;
-      text-align: left;
-      font-weight: 600;
-      color: #374151;
-      border-bottom: 2px solid #e5e7eb;
-    }
-    .chart-container {
-      margin: 20px 0;
-      text-align: center;
-    }
-    .chart-container img {
-      max-width: 100%;
-      border-radius: 8px;
-      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-    }
-    .footer {
-      margin-top: 50px;
-      padding-top: 20px;
-      border-top: 2px solid #e5e7eb;
-      text-align: center;
-      color: #6b7280;
-      font-size: 12px;
-    }
-  </style>
-</head>
+    return `<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8"><title>${title||'Rapport'}</title>
+<style>
+@page{size:A4 portrait;margin:0}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:'Segoe UI',Arial,sans-serif;font-size:10px;line-height:1.3;color:#111827;background:#fff;width:210mm;height:297mm;overflow:hidden;padding:8mm 10mm 6mm;display:flex;flex-direction:column;gap:6px}
+.hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #1e3a8a;padding-bottom:5px}
+.hdr .brand{font-size:8px;font-weight:700;color:#6b7280;letter-spacing:1.2px;text-transform:uppercase}
+.hdr h1{font-size:14px;font-weight:800;color:#1e3a8a;margin-top:1px;line-height:1.15}
+.hdr-r{text-align:right;font-size:8.5px;color:#6b7280;line-height:1.55}
+.bdg{display:inline-block;background:#eff6ff;color:#1d4ed8;border-radius:3px;padding:1px 6px;font-weight:700;font-size:8.5px}
+.top{display:flex;gap:7px;align-items:stretch}
+.ipe{background:linear-gradient(135deg,#1e3a8a 0%,#4f46e5 55%,#7c3aed 100%);color:#fff;border-radius:8px;padding:9px 14px;text-align:center;display:flex;flex-direction:column;justify-content:center;min-width:110px}
+.ipe .num{font-size:38px;font-weight:900;line-height:1;letter-spacing:-2px}
+.ipe .sub{font-size:7.5px;opacity:.8;text-transform:uppercase;letter-spacing:.5px;margin-top:3px}
+.ipe .sp{margin-top:5px;display:inline-block;border-radius:20px;padding:2px 8px;font-size:9px;font-weight:700}
+.kg{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:5px}
+.kc{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:5px 8px}
+.kc .v{font-size:17px;font-weight:800;color:#1e40af;line-height:1}
+.kc .v.g{color:#16a34a}.kc .v.r{color:#dc2626}.kc .v.o{color:#d97706}
+.kc .n{font-size:8px;color:#64748b;margin-top:2px;line-height:1.2}
+.kc .t{font-size:7px;color:#94a3b8;margin-top:1px}
+.pl-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:4px 8px}
+.pl-lbl{font-size:8px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.5px;margin-right:3px;white-space:nowrap}
+.stitle{font-size:9.5px;font-weight:700;color:#1e40af;border-left:3px solid #3b82f6;padding-left:5px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px}
+table.ct{width:100%;border-collapse:collapse;font-size:9px}
+table.ct thead tr{background:#1e3a8a}
+table.ct thead th{padding:4px 7px;color:#fff;font-weight:600;font-size:8.5px;text-align:left}
+table.ct thead th:not(:first-child){text-align:center}
+.ftr{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e5e7eb;padding-top:4px;font-size:7.5px;color:#9ca3af;margin-top:auto}
+</style></head>
 <body>
-  <div class="header">
-    <h1>📊 ${title || 'Rapport Environnemental EmissionsIQ'}</h1>
-    <div class="meta">
-      <strong>Période :</strong> ${formatDate(periodStart)} → ${formatDate(periodEnd)}<br>
-      <strong>Généré le :</strong> ${formatDate(generatedAt)}
-    </div>
+<div class="hdr">
+  <div><div class="brand">EmissionsIQ &mdash; Surveillance Environnementale</div><h1>${title||'Rapport Environnemental'}</h1></div>
+  <div class="hdr-r"><span class="bdg">${fmtDate(periodStart)} &rarr; ${fmtDate(periodEnd)}</span><br>Généré le ${fmtLong(generatedAt)}<br>Réf. ${regulationRef}</div>
+</div>
+<div class="top">
+  <div class="ipe">
+    <div class="num">${overallScore}<span style="font-size:15px;opacity:.6">/100</span></div>
+    <div class="sub">Indice de Performance<br>Environnementale (IPE)</div>
+    <div class="sp" style="background:${ipeBg};color:${ipeCol}">${ipeOk?'✓ Conforme':'✗ Non conforme'}</div>
   </div>
-
-  <div class="kpi-box">
-    <div class="score">${overallScore}/100</div>
-    <div class="label">Indice de Performance Environnementale (IPE)</div>
+  <div class="kg">
+    <div class="kc"><div class="v ${typeof td==='number'&&td<=tdTarget?'g':'r'}">${typeof td==='number'?td.toFixed(1)+'%':'—'}</div><div class="n">Taux de dépassement</div><div class="t">cible ≤ ${tdTarget}%</div></div>
+    <div class="kc"><div class="v ${breachCount===0?'g':'r'}">${breachCount}</div><div class="n">Lectures en dépassement</div><div class="t">cible = 0</div></div>
+    <div class="kc"><div class="v ${rco2?.reductionPct!=null&&rco2.reductionPct>=rco2Target?'g':'o'}">${rco2?.reductionPct!=null?rco2.reductionPct+'%':'—'}</div><div class="n">RCO₂ vs mois préc.</div><div class="t">cible ≥ ${rco2Target}%</div></div>
+    <div class="kc"><div class="v">${rco2?.goalAttainmentPct!=null?rco2.goalAttainmentPct+'%':'—'}</div><div class="n">Atteinte objectif CO₂</div></div>
+    <div class="kc"><div class="v ${ipeOk?'g':'r'}" style="font-size:11px">${ipeOk?'Conforme':'Non conforme'}</div><div class="n">Statut IPE</div><div class="t">cible ≥ ${ipeTarget}</div></div>
+    <div class="kc"><div class="v">${Object.keys(polluantScores||{}).length}</div><div class="n">Polluants surveillés</div></div>
   </div>
-
-  <div class="stats-grid">
-    <div class="stat-card">
-      <div class="value">${typeof td === 'number' ? td.toFixed(1) : '—'}%</div>
-      <div class="label">Taux de dépassement (cible ≤ ${tdTarget}%)</div>
-    </div>
-    <div class="stat-card">
-      <div class="value">${breachCount}</div>
-      <div class="label">Lectures en dépassement</div>
-    </div>
-    <div class="stat-card">
-      <div class="value">${rco2?.reductionPct != null ? `${rco2.reductionPct}%` : '—'}</div>
-      <div class="label">RCO₂ vs mois préc. (cible ≤ ${rco2Target}%)</div>
-    </div>
-    <div class="stat-card">
-      <div class="value">${rco2?.goalAttainmentPct != null ? `${rco2.goalAttainmentPct}%` : '—'}</div>
-      <div class="label">Atteinte objectif CO₂</div>
-    </div>
-    <div class="stat-card">
-      <div class="value">${overallScore >= ipeTarget ? 'Conforme' : 'Non conforme'}</div>
-      <div class="label">Statut IPE (cible ≥ ${ipeTarget})</div>
-    </div>
-    <div class="stat-card">
-      <div class="value">${Object.keys(polluantScores || {}).length}</div>
-      <div class="label">Polluants surveillés</div>
-    </div>
-  </div>
-
-  ${ipeChartBase64 ? `
-  <div class="section">
-    <h2>Scores par polluant</h2>
-    <div class="chart-container">
-      <img src="${ipeChartBase64}" alt="Graphique IPE" />
-    </div>
-  </div>
-  ` : ''}
-
-  <div class="section">
-    <h2>Détail des scores</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Polluant</th>
-          <th style="text-align: center;">Score (%)</th>
-          <th>Statut</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${polluantRows}
-      </tbody>
-    </table>
-  </div>
-
-  ${trendChartBase64 ? `
-  <div class="section">
-    <h2>Évolution temporelle</h2>
-    <div class="chart-container">
-      <img src="${trendChartBase64}" alt="Graphique de tendance" />
-    </div>
-  </div>
-  ` : ''}
-
-  ${complianceData && complianceData.length > 0 ? `
-  <div class="section">
-    <h2>Données de compliance</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Paramètre</th>
-          <th style="text-align: center;">Valeur mesurée</th>
-          <th style="text-align: center;">Limite réglementaire</th>
-          <th style="text-align: center;">Statut</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${complianceRows}
-      </tbody>
-    </table>
-  </div>
-  ` : ''}
-
-  <div class="footer">
-    <p>Rapport généré automatiquement par EmissionsIQ — Système de surveillance environnementale</p>
-    <p>Conforme au ${regulationRef} (Tunisie) et directives ANPE</p>
-  </div>
-</body>
-</html>
-    `;
+</div>
+<div class="pl-row"><span class="pl-lbl">Scores par polluant :</span>${pills}</div>
+${complianceData&&complianceData.length>0?`<div class="stitle">Données de compliance réglementaire</div><table class="ct"><thead><tr><th>Polluant</th><th>Moy. mesurée</th><th>Max mesuré</th><th>Limite régl.</th><th>Statut</th></tr></thead><tbody>${cRows}</tbody></table>`:''}
+<div class="ftr"><span>Rapport généré automatiquement par <strong>EmissionsIQ</strong> — Système de surveillance environnementale industrielle</span><em>Conforme au ${regulationRef} (Tunisie) &amp; directives ANPE</em></div>
+</body></html>`;
   }
 
-  /**
-   * Génère un PDF à partir des données du rapport
-   */
   async generatePdf(reportData) {
     await this.ensureUploadsDir();
-
     const reportId = reportData.id || reportData._id;
     const filename = `report_${reportId}_${Date.now()}.pdf`;
     const filepath = path.join(this.uploadsDir, filename);
 
-    // Générer les graphiques
-    const ipeChartBase64 = await this.generateIPEChart(
-      reportData.overallScore,
-      reportData.polluantScores
-    );
+    const html = this.generateHtmlTemplate({ ...reportData });
 
-    const trendChartBase64 = reportData.trendData
-      ? await this.generateTrendChart(reportData.trendData)
-      : null;
-
-    // Générer HTML
-    const html = this.generateHtmlTemplate({
-      ...reportData,
-      ipeChartBase64,
-      trendChartBase64,
-    });
-
-    // Convertir en PDF avec Puppeteer
     const browser = await puppeteer.launch({
       headless: 'new',
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
-
     try {
       const page = await browser.newPage();
       await page.setContent(html, { waitUntil: 'networkidle0' });
       await page.pdf({
         path: filepath,
         format: 'A4',
-        margin: { top: '20mm', right: '15mm', bottom: '20mm', left: '15mm' },
+        margin: { top: '0', right: '0', bottom: '0', left: '0' },
         printBackground: true,
       });
-
-      return {
-        filename,
-        filepath,
-        url: `/uploads/reports/${filename}`,
-      };
+      return { filename, filepath, url: `/uploads/reports/${filename}` };
     } finally {
       await browser.close();
     }

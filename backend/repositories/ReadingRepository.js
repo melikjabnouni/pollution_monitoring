@@ -8,18 +8,14 @@ const Reading = require("../models/Reading");
 class ReadingRepository {
   /**
    * Récupère toutes les mesures avec filtres et pagination.
-   * Pour les requêtes historiques (avec filtre timestamp), trie par ordre
-   * croissant (oldest → newest) pour que les graphiques s'affichent correctement.
-   * Sans filtre timestamp, trie décroissant (newest first).
+   * Trie toujours par timestamp DESC (newest first) pour que
+   * adaptReadings() côté frontend prenne la valeur la plus récente.
    */
   async findAll(filter = {}, limit = 100) {
-    const hasTimeFilter = filter.timestamp !== undefined || filter.createdAt !== undefined
-    const sortOrder = hasTimeFilter ? 1 : -1
-
     return await Reading.find(filter)
       .populate("sensorId", "name model type")
       .populate("PolluantId", "name unit regulatoryLimit")
-      .sort({ createdAt: sortOrder })   // createdAt is set by Mongoose independently per doc
+      .sort({ timestamp: -1 })   // always descending — newest first
       .limit(limit)
   }
 

@@ -82,16 +82,15 @@ class AlertService {
       throw err;
     }
 
-    // Normalize severity to DB enum casing: "Warning" | "High" | "Critical"
+    // Normalize severity to DB enum casing: "Warning" | "Critical"
     const severityNormMap = {
-      warning: "Warning",
-      high: "High",
+      warning:  "Warning",
       critical: "Critical",
     };
     const normalized = severityNormMap[newSeverity.toLowerCase()];
     if (!normalized) {
       const err = new Error(
-        `Sévérité invalide. Valeurs acceptées : warning, high, critical`,
+        `Sévérité invalide. Valeurs acceptées : warning, critical`,
       );
       err.statusCode = 400;
       throw err;

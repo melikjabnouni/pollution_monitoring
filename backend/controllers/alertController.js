@@ -15,12 +15,9 @@ function buildAlertScope(req) {
     if (sev === "warning") {
       filter.severity = { $in: ["Warning", "warning"] };
     } else if (sev === "critical") {
-      filter.severity = {
-        $in: ["Critical", "critical", "CRITICAL", "High", "high", "HIGH"],
-      };
-    } else if (sev === "info") {
-      filter.severity = { $in: ["Info", "info", "INFO"] };
+      filter.severity = { $in: ["Critical", "critical", "CRITICAL"] };
     }
+    // "info" and "high" are no longer valid severity values
   }
 
   if (req.query.status) {
@@ -34,10 +31,9 @@ function buildAlertScope(req) {
         filter.resolvedAt = null;
         break;
       case "escalated":
+        // escalated = manually promoted to Critical while still open
         filter.isAcknowledged = false;
-        filter.severity = {
-          $in: ["High", "high", "HIGH", "Critical", "critical", "CRITICAL"],
-        };
+        filter.severity = { $in: ["Critical", "critical", "CRITICAL"] };
         break;
       case "resolved":
         filter.resolvedAt = { $ne: null };
@@ -127,23 +123,16 @@ const getAlertStats = async (req, res, next) => {
   try {
     const stats = await alertService.getAlertStats(buildAlertScope(req));
 
-    // DB severities can be mixed case: "Warning", "High", "HIGH", "Critical", "CRITICAL"
-    // Normalize everything to lowercase for counting
+    // Normalize severity to lowercase for counting (only Warning and Critical exist now)
     const bySeverity = stats.bySeverity || [];
 
-    let total = 0,
-      critical = 0,
-      warning = 0,
-      info = 0;
+    let total = 0, critical = 0, warning = 0;
     for (const s of bySeverity) {
       const key = (s._id || "").toLowerCase();
       const count = s.count || 0;
       total += count;
-      if (key === "critical") critical += count;
-      // 'high' maps to critical in the frontend (escalated state)
-      else if (key === "high") critical += count;
-      else if (key === "warning") warning += count;
-      else if (key === "info") info += count;
+      if (key === "critical")     critical += count;
+      else if (key === "warning") warning  += count;
     }
 
     const resolved = stats.totalResolved ?? 0;
@@ -154,7 +143,7 @@ const getAlertStats = async (req, res, next) => {
         total,
         critical,
         warning,
-        info,
+        info: 0,
         open: stats.totalUnacknowledged ?? 0,
         acknowledged: total - (stats.totalUnacknowledged ?? 0) - resolved,
         resolved,

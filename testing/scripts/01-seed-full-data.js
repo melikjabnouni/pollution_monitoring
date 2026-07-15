@@ -201,7 +201,7 @@ async function seedSiteConfig() {
     airflow: 2.0,
     thermalPower: null,
     polluantWeights: { NOx: 0.30, SO2: 0.25, PM25: 0.15, PM10: 0.10, COV: 0.15, CO2: 0.05 },
-    targets: { tauxDepassement: 2.0, ipe: 95, reductionCO2: -5.0 },
+    targets: { tauxDepassement: 2.0, ipe: 95, reductionCO2: 5.0 },
     isActive: true,
   });
   ok("SiteConfig created");

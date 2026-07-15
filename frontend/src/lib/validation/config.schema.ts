@@ -20,7 +20,7 @@ export const weightsSchema = z
 export const targetsSchema = z.object({
   TD: z.number().min(0).max(100).optional(),
   IPE: z.number().min(0).max(100).optional(),
-  RCO2: z.number().min(-100).max(100).optional(),
+  RCO2: z.number().min(0).max(100).optional(),
   EMJ: z.number().min(0).optional(),
 })
 

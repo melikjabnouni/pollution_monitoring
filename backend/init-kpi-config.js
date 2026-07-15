@@ -40,7 +40,7 @@ async function initKpiConfig() {
     targets: {
       tauxDepassement: 2.0,
       ipe: 95,
-      reductionCO2: -5.0,
+      reductionCO2: 5.0,
       EMJ: null,
     },
     location: { type: "Point", coordinates: [10.0982, 33.8815] },

@@ -43,7 +43,7 @@ Le firmware est concu pour fonctionner de maniere non bloquante : chaque famille
 
 ### Separation des responsabilites
 
-- `sensors.cpp` lit les capteurs et renvoie des structures typees avec un indicateur `valid`.
+- `sensors.cpp` lit les capteurs et renvoie des structures typpees avec un indicateur `valid`.
 - `main.cpp` transforme ces lectures en messages MQTT et gere le cycle d'envoi.
 - Le backend reste responsable de la validation metier finale, du stockage et des alertes officielles.
 
@@ -51,29 +51,26 @@ Le firmware est concu pour fonctionner de maniere non bloquante : chaque famille
 
 ### Carte de calcul
 
-- ESP32 DevKit V1 (module WROOM-32) — WiFi 802.11 b/g/n integre, dual-core 240 MHz, 520 KB SRAM.
+- ESP32 DevKit V1.
 
-### Capteurs retenus
+### Capteurs et roles
 
-- MH-Z19B : CO2 en ppm, liaison UART, technologie NDIR.
-- SDS011 : PM2.5 et PM10 en ug/m3, liaison UART, diffusion laser.
-- ME4-SO2 : SO2 electrochimique, sortie courant uA via TIA vers ADC GPIO33.
-- ME4-NO2 : NO2 electrochimique, sortie courant uA via TIA vers ADC GPIO34.
-- SGP30 : COV / TVOC en ppb, liaison I2C (adresse 0x58).
-- DHT22 : temperature et humidite relative, protocole 1-wire GPIO4.
-
-Note : les capteurs ME4 (SO2, NO2) necessitent un amplificateur de transimpedance
-(op-amp LMV358 ou MCP6002, Rf = 100 kOhm) pour convertir leur sortie courant
-en tension lisible par l'ADC ESP32.
+- MH-Z19B : CO2 en ppm, liaison UART.
+- SDS011 : PM2.5 et PM10 en ug/m3, liaison UART.
+- SGP30 : COV / TVOC via I2C, utilise si `USE_SGP30_FOR_COV = 1`.
+- DHT22 : temperature et humidite relative.
+- MQ-7 : CO, entree ADC avec cycle de chauffe specifique.
+- MQ-136 : SO2, entree ADC.
+- MQ-131 : NOx / ozone, entree ADC.
+- MQ-135 : COV de secours si `USE_SGP30_FOR_COV = 0`.
 
 ### Alimentation et contraintes hardware
 
-- Alimentation principale : bloc secteur 5 V / 3 A (USB / Jack DC).
-- Protection : fusible 1 A + diode 1N4007 (anti-inversion de polarite).
-- Conversion interne : regulateur buck LM2596 pour produire le 3,3 V.
-- Distribution : MH-Z19B et SDS011 sur bus 5 V ; ME4, SGP30, DHT22 et ESP32 (VIN) sur bus 5 V ou 3,3 V selon le composant.
-- Les signaux UART des capteurs 5 V (MH-Z19B, SDS011) passent par un convertisseur de niveau bidirectionnel.
-- Les entrees ADC de l'ESP32 restent limitees a 3,3 V maximum.
+- Alimentation principale annoncee : bloc 5 V / 3 A.
+- Protection mentionnee : fusible 1 A et diode 1N4007.
+- Conversion d'alimentation : MB102 + LM2596 pour distribuer le 5 V et le 3,3 V.
+- Les capteurs 5 V sont relies a l'ESP32 via un cablage adapte, avec conversion de niveau recommandee pour les signaux UART si necessaire.
+- Les entrees ADC de l'ESP32 restent limitees a 3,3 V.
 
 ## Affectation des broches
 
@@ -81,31 +78,37 @@ en tension lisible par l'ADC ESP32.
 
 - SDA : GPIO 21
 - SCL : GPIO 22
-- Utilisation : SGP30 (adresse 0x58) + afficheur OLED SSD1306 (optionnel)
-- Resistances de tirage : 2 x 4,7 kOhm entre SDA/SCL et 3,3 V
+- Utilisation principale : SGP30
 
 ### DHT22
 
-- GPIO 4, pull-up 10 kOhm
+- GPIO 4
 
-### UART MH-Z19B (Serial2)
+### UART MH-Z19B
 
 - RX ESP32 : GPIO 16
 - TX ESP32 : GPIO 17
-- Vitesse : 9600 bauds, 8N1
+- Vitesse : 9600 bauds
 
-### UART SDS011 (Serial1)
+### UART SDS011
 
 - RX ESP32 : GPIO 18
 - TX ESP32 : GPIO 19
 - Vitesse : 9600 bauds
-- Mode d'acquisition : query mode (commande -> reponse 10 octets)
+- Mode d'acquisition : query mode
 
-### ADC ME4 (via TIA)
+### ADC MQ
 
-- ME4-SO2 Vout TIA : GPIO 33 (ADC1 CH5)
-- ME4-NO2 Vout TIA : GPIO 34 (ADC1 CH6, input-only)
-- ADC1 exclusivement (ADC2 incompatible WiFi actif)
+- MQ-7 CO : GPIO 32
+- MQ-136 SO2 : GPIO 33
+- MQ-131 NOx : GPIO 34
+- MQ-135 COV : GPIO 35
+
+### Chauffage MQ
+
+- MQ-7 heater : GPIO 25
+- MQ-136 heater : GPIO 26
+- MQ-131 heater : GPIO 27
 
 ## Configuration logique
 
@@ -122,26 +125,22 @@ Ces valeurs servent a construire les topics MQTT et a identifier la station dans
 - Broker MQTT par defaut : `192.168.1.100`
 - Port MQTT : `1883`
 - Client ID : `pollution-esp32-01`
-- Buffer MQTT : 512 octets (setBufferSize)
 
-### Calibration ME4
+### Choix du capteur COV
 
-- `ME4_RF_KOHM` : 100 kOhm (resistance de feedback TIA)
-- `ME4_SO2_SENSITIVITY` : 0.8 uA/ppm (datasheet Winsen, valeur typique)
-- `ME4_NO2_SENSITIVITY` : 1.2 uA/ppm (datasheet Winsen, valeur typique)
-- `ME4_SO2_PPM_TO_MG_NM3` : 2.86 (facteur molaire SO2, conditions normales)
-- `ME4_NO2_PPM_TO_MG_NM3` : 2.05 (facteur molaire NO2, conditions normales)
+- `USE_SGP30_FOR_COV = 1` : COV mesure via SGP30 sur I2C.
+- `USE_SGP30_FOR_COV = 0` : COV mesure via MQ-135 sur ADC.
 
 ## Frequences de publication
 
 Les intervalles sont en millisecondes et la boucle principale les verifie avec `millis()`.
 
-- CO2 (MH-Z19B) : 10000 ms
-- PM2.5 / PM10 (SDS011) : 15000 ms
-- SO2 + NO2 (ME4) + COV (SGP30) : 30000 ms
-- Temperature / humidite (DHT22) : 10000 ms
+- CO2 : 10000 ms
+- PM2.5 / PM10 : 15000 ms
+- Gaz MQ / COV : 30000 ms
+- Temperature / humidite : 10000 ms
 
-Ces rythmes sont coherents avec le simulateur du projet et adaptes aux caracteristiques physiques de chaque capteur.
+Ces rythmes sont presents pour rester coherents avec le simulateur du projet et eviter des lectures trop rapides pour les capteurs lents.
 
 ## Format des messages MQTT
 
@@ -153,13 +152,8 @@ Le topic suit la structure :
 
 Exemples :
 - `emissions/Zone-A/CO2`
-- `emissions/Zone-A/SO2`
-- `emissions/Zone-A/NOX`
 - `emissions/Zone-A/PM25`
-- `emissions/Zone-A/PM10`
-- `emissions/Zone-A/COV`
 - `emissions/Zone-A/TEMPERATURE`
-- `emissions/Zone-A/HUMIDITY`
 
 ### Structure JSON
 
@@ -169,16 +163,16 @@ Chaque message publie contient les champs suivants :
 - `model` : reference materielle du capteur.
 - `zone` : zone logique de la station.
 - `nodeName` : nom du noud.
-- `value` : valeur traitee principale (en mg/Nm3 pour SO2/NO2/COV, ppm pour CO2, ug/m3 pour PM).
-- `rawValue` : valeur brute (tension TIA en V pour ME4, ppb pour SGP30, identique sinon).
+- `value` : valeur traitee principale.
+- `rawValue` : valeur brute ou intermediaire.
 - `unit` : unite physique.
 - `level` : `normal`, `warning`, `high` ou `critical`.
-- `timestamp` : horodatage ISO 8601 UTC (NTP).
+- `timestamp` : horodatage ISO 8601 UTC.
 - `isValid` : booleen de validite de la lecture.
-- `rssi` : puissance du signal WiFi en dBm.
-- `battery` : `null` (station sur secteur).
+- `rssi` : puissance du signal WiFi.
+- `battery` : `null` car la station est alimentee sur secteur.
 
-### Exemple de message CO2
+### Exemple conceptuel de message
 
 ```json
 {
@@ -197,75 +191,23 @@ Chaque message publie contient les champs suivants :
 }
 ```
 
-### Exemple de message SO2
-
-```json
-{
-  "sensorType": "SO2",
-  "model": "ME4-SO2",
-  "zone": "Zone-A",
-  "nodeName": "Station-Sfax-01",
-  "value": 12.01,
-  "rawValue": 0.336,
-  "unit": "mg/Nm³",
-  "level": "normal",
-  "timestamp": "2026-06-03T12:00:30Z",
-  "isValid": true,
-  "rssi": -58,
-  "battery": null
-}
-```
-
-`value` = tension TIA convertie en ppm puis en mg/Nm3 (x2.86).
-`rawValue` = tension TIA en volts (diagnostic circuit ME4).
-
 ## Mappage des capteurs et des mesures
 
 ### CO2
 
-- Capteur : MH-Z19B (NDIR)
+- Capteur : MH-Z19B
 - Unite : ppm
 - Fonction de lecture : `readCo2()`
 - Publication : `CO2`
-- Plage : 0-5000 ppm
+- Niveau : calcule a partir de seuils locaux
 
 ### Particules fines
 
-- Capteur : SDS011 (diffusion laser)
+- Capteur : SDS011
 - Unite : ug/m3
 - Fonction de lecture : `readParticulates()`
 - Publication : `PM25` et `PM10`
 - Un seul cycle de lecture produit deux messages MQTT
-- Plage : 0-999.9 ug/m3
-
-### SO2
-
-- Capteur : ME4-SO2 (electrochimique)
-- Unite publication : mg/Nm3 (apres conversion firmware)
-- Fonction de lecture : `readSo2()`
-- Publication : `SO2`
-- Plage nominale : 0-20 ppm (max detectable 200 ppm)
-- Conversion : ppm x 2.86 = mg/Nm3
-
-### NO2
-
-- Capteur : ME4-NO2 (electrochimique)
-- Unite publication : mg/Nm3 (apres conversion firmware)
-- Fonction de lecture : `readNo2()`
-- Publication : `NOX`
-- Plage nominale : 0-20 ppm (max detectable 150 ppm)
-- Conversion : ppm x 2.05 = mg/Nm3
-- Limitation : plage inferieure a la VLE reglementaire (500 mg/Nm3 = 244 ppm).
-  Ce capteur est adapte a la surveillance perimetrique ambiante.
-
-### COV
-
-- Capteur : SGP30 (I2C, MOX)
-- Unite publication : mg/Nm3 (approximation)
-- Fonction de lecture : `readCov()`
-- Publication : `COV`
-- Sortie native : TVOC en ppb
-- Conversion approximative : ppb x 0.0045 = mg/Nm3
 
 ### Environnement local
 
@@ -275,37 +217,47 @@ Chaque message publie contient les champs suivants :
 - Fonction de lecture : `readEnvironment()`
 - Publication : `TEMPERATURE` et `HUMIDITY`
 
+### Gaz MQ
+
+- CO : MQ-7
+- SO2 : MQ-136
+- NOx / ozone : MQ-131
+- COV : MQ-135 ou SGP30 selon configuration
+
 ## Logique de calcul locale
 
 ### Calcul des niveaux
 
-Le firmware calcule un niveau indicatif a partir de seuils fixes (ThresholdBand) alignes sur
-le Décret 2018-928, Annexe 1 (valeurs generales — toutes sources fixes industrielles) :
+Le firmware calcule un niveau indicatif a partir de seuils fixes definis dans `config.h`.
 
-- SO2  : warning 240 / high 300 / critical 360 mg/Nm3  (VLE = 300)
-- NOX  : warning 400 / high 500 / critical 600 mg/Nm3  (VLE = 500)
-- COV  : warning 88  / high 110 / critical 132 mg/Nm3  (VLE = 110)
-- CO2  : warning 640 / high 800 / critical 960 ppm     (seuil interne)
-- PM25 : seuils OMS air ambiant (sensor perimetrique)
+Ordre de severite :
+- `normal`
+- `warning`
+- `high`
+- `critical`
 
-Ordre de severite : `normal` -> `warning` -> `high` -> `critical`.
+Ces seuils sont utilises pour enrichir le JSON et faciliter le debug. Le backend conserve la responsabilite de l'evaluation metier et des alertes officielles.
 
-Ces seuils sont utilises pour le champ `level` dans le JSON. Le backend conserve
-la responsabilite de l'evaluation metier et des alertes officielles.
+### Conversion des capteurs MQ
 
-### Conversion ME4 tension → ppm
+Les capteurs MQ utilisent une approche basee sur :
+- mesure ADC moyennee sur plusieurs echantillons;
+- calcul de Rs a partir de la tension;
+- conversion Rs / R0 vers concentration via une approximation log-lineaire.
 
-Les capteurs ME4 utilisent :
-- lecture ADC moyennee sur 16 echantillons espacés de 5 ms;
-- calcul courant : I_uA = Vout / (Rf_kOhm x 1000) x 1e6;
-- concentration : ppm = I_uA / sensitivity;
-- conversion unitaire : mg/Nm3 = ppm x facteur_molaire.
+Limite importante : les valeurs des MQ sont fortement dependantes de l'etalonnage, du temps de chauffe et des conditions de site. Elles doivent etre presentes dans le rapport comme des mesures approximatives ou semi-quantitatives, sauf calibration de laboratoire documentee.
+
+### MQ-7
+
+- Le MQ-7 utilise un cycle de chauffe specifique.
+- La lecture CO n'est consideree fiable que pendant la phase basse temperature.
+- Sans GPIO de chauffage, le capteur est considere chauffe en permanence et le comportement est simplifie.
 
 ### SGP30
 
 - Le SGP30 fournit du TVOC en ppb.
-- Le firmware applique une conversion approximative vers mg/Nm3 (x0.0045).
-- Cette conversion ne doit pas etre presentee comme une mesure reglementaire certifiee.
+- Le firmware applique une conversion approximative vers mg/Nm3 pour uniformiser la sortie avec le backend.
+- Cette conversion ne doit pas etre presentee comme une mesure reglementaire.
 
 ## Validation et robustesse
 
@@ -313,51 +265,50 @@ Les capteurs ME4 utilisent :
 
 Chaque structure de retour contient un flag `valid`.
 
-Une lecture peut etre marquee invalide si :
-- tension TIA < 0.05 V (ME4 deconnecte ou court-circuit) ;
-- tension TIA > 3.20 V (saturation TIA) ;
-- retour CO2 = 0 (erreur UART ou capteur non pret) ;
-- la trame SDS011 est incorrecte (result.isOk() = false) ;
-- le DHT22 renvoie NaN ;
-- l'initialisation SGP30 echoue (sgp30.begin() = false).
+Une lecture peut etre marque invalide si :
+- un capteur ne repond pas;
+- une valeur ADC est physiquement incoherente;
+- la trame UART n'est pas exploitable;
+- le DHT22 renvoie NaN;
+- le MQ-7 n'est pas dans la bonne phase de chauffe.
 
 ### Reconnexion reseau
 
 Le firmware tente de reconnecter :
-- le WiFi si la connexion tombe ;
-- le broker MQTT si la session est perdue (delai 3 s entre tentatives).
+- le WiFi si la connexion tombe;
+- le broker MQTT si la session est perdue.
 
 ### Tolerance d'execution
 
-La boucle principale reste non bloquante et laisse du temps au watchdog et au stack WiFi via un court delai final (delay(50)).
+La boucle principale reste non bloquante et laisse du temps au watchdog et au stack WiFi via un court delai final.
 
 ## Integration backend
 
 Le backend Node.js attend des messages MQTT compatibles avec le simulateur et avec le service d'ingestion.
 
 Points importants pour le rapport :
-- le format JSON permet la resolution du capteur par `sensorType` et `model` ;
-- les topics sont structures pour isoler les zones ;
-- l'architecture prend en charge l'ingestion, la persistence MongoDB et les alertes ;
+- le format JSON doit permettre la resolution du capteur par `sensorType` et `model`;
+- les topics sont structures pour isoler les zones;
+- l'architecture prend en charge l'ingestion, la persistence MongoDB et les alertes;
 - la couche IA s'appuie sur les readings deja normalises par le backend.
 
 ## Limites techniques a mentionner dans le rapport
 
-- Le ME4-NO2 couvre 0-41 mg/Nm3 alors que la VLE est 500 mg/Nm3 — adapte a la surveillance perimetrique ambiante uniquement.
-- Le SGP30 plafonne a ~60 mg/Nm3 equiv. (VLE = 110 mg/Nm3) — mesure indicative, non certifiable sans calibration labo.
-- Le SDS011 mesure en ug/m3 (max ~999) alors que la VLE industrielle est 40 mg/m3 = 40 000 ug/m3 — adapte a la surveillance perimetrique.
-- Le MQTT est non-TLS en environnement de developpement.
+- Les capteurs MQ exigent un etalonnage terrain et une longue periode de chauffe.
+- Les valeurs des MQ ne doivent pas etre presentées comme des mesures certifiees sans validation supplementaire.
+- Le MQTT configure dans le firmware est non TLS en environnement de developpement.
 - Le timestamp depend d'une synchronisation NTP reussie.
-- Une calibration terrain avec gaz etalon est recommandee pour les ME4 apres installation.
+- Le systeme suppose une alimentation stable et un cablage adapte des modules 5 V et 3,3 V.
+- Les mesures COV peuvent venir de deux technologies differentes selon la configuration.
 
 ## Points forts du systeme
 
-- Architecture modulaire avec separation claire acquisition / transport / traitement.
-- Capteurs ME4 electrochimiques calibres d'usine (vs MQ a oxyde metallique).
-- Acquisition multi-capteurs heterogene (UART, I2C, ADC via TIA, 1-wire).
-- Publication normalisee par MQTT avec conversion d'unites dans le firmware.
-- Compatibilite avec le backend temps reel et les modeles IA.
-- Seuils indicatifs alignes sur le Décret 2018-928, Annexe 1.
+- Architecture modulaire.
+- Acquisition multi-capteurs heterogene.
+- Publication normalisee par MQTT.
+- Compatibilite avec un backend temps reel.
+- Separation claire entre acquisition, transport et traitement.
+- Donnees exploitables pour tableaux de bord et modeles IA.
 
 ## Structure de rapport suggeree pour un autre modele IA
 
@@ -375,4 +326,4 @@ Le rapport final peut suivre cette logique :
 
 ## Resume court pour generation automatique
 
-Station ESP32 de surveillance de pollution avec capteurs MH-Z19B (CO2, NDIR), ME4-SO2 (SO2 electrochimique, TIA), ME4-NO2 (NO2 electrochimique, TIA), SGP30 (COV/TVOC, I2C), SDS011 (PM2.5/PM10, laser) et DHT22 (temperature/humidite). Le firmware publie des messages JSON via MQTT QoS1 sur des topics `emissions/<zone>/<sensorType>`. Les valeurs SO2 et NO2 sont converties de ppm en mg/Nm3 avant publication pour coherence avec les seuils reglementaires (Décret 2018-928, Annexe 1). Le backend Node.js consomme ces messages pour stockage MongoDB, alertes et traitement IA.
+Station ESP32 de surveillance de pollution avec capteurs MH-Z19B, SDS011, DHT22, MQ-7, MQ-136, MQ-131 et SGP30 ou MQ-135. Le firmware publie des messages JSON via MQTT sur des topics `emissions/<zone>/<sensorType>`. Chaque message contient la valeur, l'unite, la zone, le modele du capteur, un niveau indicatif et un horodatage UTC. Le backend Node.js consomme ces messages pour stockage MongoDB, alertes et traitement IA. Les capteurs MQ necessitent etalonnage et chauffe; leurs valeurs doivent etre presentees comme approximatives si aucune calibration terrain n'est documentee.

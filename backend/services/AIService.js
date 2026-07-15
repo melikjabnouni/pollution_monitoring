@@ -739,12 +739,11 @@ class AIService {
         let exceedsRegulatory = false;
         let severity = null;
 
-        if (limit != null && valuePhysical > limit) {
+        if (limit != null && valuePhysical > limit * 0.8) {
           exceedsRegulatory = true;
           const ratio = valuePhysical / limit;
-          if (ratio >= 1.2) severity = alert_severity.Critical;
-          else if (ratio >= 1.05) severity = alert_severity.High;
-          else severity = alert_severity.Warning;
+          if (ratio > 1.2) severity = alert_severity.Critical;
+          else              severity = alert_severity.Warning;
         }
 
         return {

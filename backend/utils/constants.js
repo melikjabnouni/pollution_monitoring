@@ -20,8 +20,7 @@ const pollutant_types = {
 
 //niveau de gravité des alertes
 const alert_severity = {
-  Warning: "Warning",
-  High: "High",
+  Warning:  "Warning",
   Critical: "Critical",
 };
 //types des alertes

@@ -53,6 +53,8 @@ export const queryKeys = {
     latest: (params?: unknown) => ['readings', 'latest', params] as const,
     /** GET /api/readings (historique filtré) — pas /history */
     list: (params?: unknown) => ['readings', 'list', params] as const,
+    /** GET /api/readings — dernières N lectures brutes pour courbes Overview */
+    recent: (params?: unknown) => ['readings', 'recent', params] as const,
   },
   thresholds: {
     list: (siteId?: string) => ['thresholds', 'list', siteId] as const,

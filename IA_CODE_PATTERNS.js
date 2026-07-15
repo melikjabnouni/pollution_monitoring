@@ -115,19 +115,15 @@ const checkAndCreateAlert = async (reading, polluant) => {
   try {
     const readingValue = reading.value;
 
-    // 🎯 LOGIQUE DE GRAVITÉ
+    // SEVERITY LOGIC
+    // normal   : value <= 80% regulatoryLimit
+    // warning  : 80% < value <= 120% regulatoryLimit
+    // critical : value > 120% regulatoryLimit
     let severity = null;
 
-    // CRITICAL: Dépassement > 150% du seuil réglementaire
-    if (readingValue > polluant.regulatoryLimit * 1.5) {
+    if (readingValue > polluant.regulatoryLimit * 1.2) {
       severity = "Critical";
-    }
-    // HIGH: Dépassement du seuil réglementaire ANPE
-    else if (readingValue > polluant.regulatoryLimit) {
-      severity = "High";
-    }
-    // WARNING: Dépassement du seuil d'avertissement
-    else if (readingValue > polluant.warningThreshold) {
+    } else if (readingValue > polluant.regulatoryLimit * 0.8) {
       severity = "Warning";
     }
 

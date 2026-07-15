@@ -124,10 +124,12 @@ const getAllReadings = async (req, res, next) => {
     if (req.query.isValid !== undefined)
       filter.isValid = req.query.isValid === "true";
 
+    // ── Issue #1 FIX: filter on `timestamp` (device time), not `createdAt` (insert time)
+    // Using createdAt causes a time window mismatch vs the /history endpoint which filters on timestamp.
     if (req.query.from || req.query.to) {
-      filter.createdAt = {};
-      if (req.query.from) filter.createdAt.$gte = new Date(req.query.from);
-      if (req.query.to) filter.createdAt.$lte = new Date(req.query.to);
+      filter.timestamp = {};
+      if (req.query.from) filter.timestamp.$gte = new Date(req.query.from);
+      if (req.query.to) filter.timestamp.$lte = new Date(req.query.to);
     }
 
     if (req.query.zoneId) {
@@ -154,35 +156,87 @@ const getAllReadings = async (req, res, next) => {
 };
 
 // ── GET /api/readings/latest ────────────────────────────
+// Returns the most recent reading PER POLLUTANT for the requested scope.
+// This is the source for Overview cards — must match what History shows.
 const getLatestReadings = async (req, res, next) => {
   try {
-    let nodeId = req.query.nodeId || null;
+    const { zoneId, siteId, nodeId, polluantId, limit } = req.query;
+    const SensorNode = require("../models/SensorNode");
+    const mongoose = require("mongoose");
 
-    if (req.query.zoneId && !nodeId) {
-      const SensorNode = require("../models/SensorNode");
-      const nodeIds = await SensorNode.find({ zoneId: req.query.zoneId })
-        .select("_id")
-        .lean();
-      if (nodeIds.length > 0) {
-        const filter = { nodeId: { $in: nodeIds.map((n) => n._id) } };
-        if (req.query.polluantId) filter.PolluantId = req.query.polluantId;
-        const latestReadings = await readingService.getAllReadings(
-          filter,
-          parseInt(req.query.limit) || 200,
-        );
-        return res.status(200).json({
-          success: true,
-          count: latestReadings.length,
-          data: latestReadings,
-        });
-      }
+    // ── Build nodeId filter from zone/site ────────────────
+    let nodeFilter = null;
+    if (zoneId) {
+      const nodes = await SensorNode.find({ zoneId }).select("_id").lean();
+      nodeFilter = nodes.map((n) => n._id);
+    } else if (siteId) {
+      const Zone = require("../models/Zone");
+      const zones = await Zone.find({ siteId }).select("_id").lean();
+      const nodes = await SensorNode.find({ zoneId: { $in: zones.map((z) => z._id) } })
+        .select("_id").lean();
+      nodeFilter = nodes.map((n) => n._id);
+    } else if (nodeId) {
+      nodeFilter = [new mongoose.Types.ObjectId(nodeId)];
     }
 
-    const latestReadings = await readingService.getLatestReadings(nodeId);
+    // ── Aggregate: last reading PER POLLUTANT in scope ────
+    // Groups by PolluantId (not sensorId) so we get one value per pollutant
+    // regardless of how many sensors/nodes measure it.
+    const match = {};
+    if (nodeFilter && nodeFilter.length > 0) {
+      match.nodeId = { $in: nodeFilter };
+    }
+    if (polluantId) {
+      match.PolluantId = new mongoose.Types.ObjectId(polluantId);
+    }
+
+    const pipeline = [
+      { $match: match },
+      { $sort: { timestamp: -1 } },
+      {
+        $group: {
+          _id: "$PolluantId",
+          latestDoc: { $first: "$$ROOT" },
+        },
+      },
+      {
+        $replaceRoot: { newRoot: "$latestDoc" },
+      },
+      {
+        $lookup: {
+          from: "polluants",
+          localField: "PolluantId",
+          foreignField: "_id",
+          as: "PolluantId",
+        },
+      },
+      {
+        $addFields: {
+          PolluantId: { $arrayElemAt: ["$PolluantId", 0] },
+        },
+      },
+      {
+        $lookup: {
+          from: "sensors",
+          localField: "sensorId",
+          foreignField: "_id",
+          as: "sensorId",
+        },
+      },
+      {
+        $addFields: {
+          sensorId: { $arrayElemAt: ["$sensorId", 0] },
+        },
+      },
+      { $limit: parseInt(limit) || 200 },
+    ];
+
+    const readings = await Reading.aggregate(pipeline);
+
     res.status(200).json({
       success: true,
-      count: latestReadings.length,
-      data: latestReadings,
+      count: readings.length,
+      data: readings,
     });
   } catch (error) {
     next(error);

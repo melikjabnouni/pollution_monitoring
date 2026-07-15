@@ -185,11 +185,11 @@ class SiteConfigRepository {
     return {
       TD: t.tauxDepassement ?? 2,
       IPE: t.ipe ?? 95,
-      RCO2: t.reductionCO2 ?? -5,
+      RCO2: Math.abs(t.reductionCO2 ?? 5),
       EMJ: t.EMJ ?? null,
       tauxDepassement: t.tauxDepassement ?? 2,
       ipe: t.ipe ?? 95,
-      reductionCO2: t.reductionCO2 ?? -5,
+      reductionCO2: Math.abs(t.reductionCO2 ?? 5),
     };
   }
 }

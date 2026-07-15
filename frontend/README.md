@@ -118,7 +118,7 @@ Implemented in `src/features/kpi/utils/kpiCalculations.ts`:
 | **TD** — Taux de Dépassement | `(count(value > limit) / count(value)) × 100` | ≤ 2 % |
 | **EMJ** — Émission Massique Journalière | `airflow × concentration × duration / 10⁶` | contextual |
 | **IPE** — Indice de Performance | `100 − Σ(normalized × weight)` | ≥ 95 / 100 |
-| **RCO2** — Réduction CO₂ | `(baseline − current) / baseline × −100` | ≤ −5 % |
+| **RCO2** — Réduction CO₂ | `(reference − current) / reference × 100` | ≥ +5 % |
 
 Regulatory VLE defaults are mirrored in `src/lib/constants/tunisiaDecret.ts`. Backend `ThresholdConfig` is authoritative.
 

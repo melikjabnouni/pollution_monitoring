@@ -18,7 +18,7 @@ import {
 import { ThresholdConfigSection } from './ThresholdConfigSection'
 import { airflowSchema, targetsSchema, weightsSchema } from '@/lib/validation/config.schema'
 
-const DEFAULT_TARGETS = { TD: 2, IPE: 95, RCO2: -5, EMJ: 0 }
+const DEFAULT_TARGETS = { TD: 2, IPE: 95, RCO2: 5, EMJ: 0 }
 
 export default function Config() {
   const configQuery = useKPIConfig()
@@ -45,7 +45,7 @@ export default function Config() {
     setTargets({
       TD: config.targets?.TD ?? 2,
       IPE: config.targets?.IPE ?? 95,
-      RCO2: config.targets?.RCO2 ?? -5,
+      RCO2: config.targets?.RCO2 ?? 5,
       EMJ: config.targets?.EMJ ?? 0,
     })
   }, [config])
@@ -273,7 +273,7 @@ export default function Config() {
                     type="number"
                     value={targets.RCO2}
                     onChange={(e) => setTargets({ ...targets, RCO2: Number(e.target.value) })}
-                    hint="ex. −5 = réduction 5 %"
+                    hint="ex. 5 = réduction de 5 % visée"
                   />
                   <Input
                     label="EMJ (max kg/j)"

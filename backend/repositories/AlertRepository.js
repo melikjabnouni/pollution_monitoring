@@ -260,8 +260,7 @@ class AlertRepository {
     return await Alert.countDocuments({
       ...dbFilter,
       isAcknowledged: false,
-      severity: { $in: ["Critical", "High", "HIGH", "CRITICAL"] },
-    });
+      severity: { $in: ["Critical", "Warning", "CRITICAL", "WARNING"] },    });
   }
 
   async countResolved(filters = {}) {

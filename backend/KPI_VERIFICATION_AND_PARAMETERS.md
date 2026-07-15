@@ -116,7 +116,7 @@ $$\Delta EMJ = EMJ_{CO_2}(T_0) - EMJ_{CO_2}(T) \text{ (kg/day)}$$
 **Calculation Details:**
 - `EMJ(T)` = Current period emission (kg/day)
 - `EMJ(T0)` = Reference/baseline period emission (kg/day)
-- Returns percentage reduction (negative = reduction ✅)
+- Returns percentage reduction (positive = reduction ✅)
 - Also calculates absolute reduction in kg/day
 
 **Current Logic:**
@@ -125,7 +125,7 @@ const reductionPct = ((currentEMJ - referenceEMJ) / referenceEMJ) * 100;
 const reductionAbsolute = referenceEMJ - currentEMJ; // kg/day
 ```
 
-**Regulatory Target:** ≤ -5% per quarter (ISO 14064-1 compliance)
+**Regulatory Target:** ≥ +5% per quarter (ISO 14064-1 compliance)
 
 ---
 
@@ -289,7 +289,7 @@ PUT /api/thresholds/:id
 | **TD** | (N_breach / N_total) × 100 | ✅ Correct | Yes | Target: 2.0% |
 | **EMJ** | C_moy × Q_air × 86400 × 10⁻⁶ | ✅ Correct | Yes | **Q_air adjustable** |
 | **IPE** | 100 × Σ(Wp × Score) / P | ✅ Correct | Yes | **Weights adjustable** |
-| **RCO2** | (EMJ(T) - EMJ(T0)) / EMJ(T0) × 100 | ✅ Correct | Yes | Target: -5.0% |
+| **RCO2** | (EMJ(T0) - EMJ(T)) / EMJ(T0) × 100 | ✅ Correct | Yes | Target: +5.0% |
 
 ### Key Configuration Files
 - **KPIService.js** - All calculation logic

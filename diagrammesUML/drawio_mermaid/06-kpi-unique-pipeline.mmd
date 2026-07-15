@@ -1,0 +1,71 @@
+flowchart LR
+  %% --- Sources ---
+  subgraph S1[Donnees sources]
+    A[Capteurs / Nodes IoT]
+    B[Broker MQTT]
+    C[ReadingService / mqttService]
+    A -->|mesures brutes| B --> C
+  end
+
+  %% --- Qualite ---
+  subgraph S2[Controle qualite]
+    D[Parse + mapping IDs]
+    E[Validation capteur / polluant]
+    F{Donnee valide ?}
+    C --> D --> E --> F
+    F -- Non --> X[Rejet / journalisation]
+  end
+
+  %% --- Calculs KPI ---
+  subgraph S3[Pipeline KPI]
+    G[Jeu de donnees valide]
+    H[Calcul TD]
+    I[Masse estimee / EMJ]
+    J[IPE]
+    K[RCO2]
+    F -- Oui --> G
+    G --> H
+    G --> I
+    G --> J
+    G --> K
+  end
+
+  %% --- Stockage ---
+  subgraph S4[Stockage]
+    L[(AggregatedData)]
+    M[AggregateDataRepository]
+    H --> M
+    I --> M
+    J --> M
+    K --> M
+    M --> L
+  end
+
+  %% --- Exposition ---
+  subgraph S5[Exposition API]
+    N[KPIService]
+    O[kpiController]
+    P[/API /api/kpi/summary]
+    Q[/API /api/kpi/history]
+    L --> N --> O
+    O --> P
+    O --> Q
+  end
+
+  %% --- Consommateurs ---
+  R[Dashboard / Reporting] --> P
+  R --> Q
+
+  classDef source fill:#e8f1ff,stroke:#3b5ea7,stroke-width:1px;
+  classDef quality fill:#fff3e8,stroke:#b86b21,stroke-width:1px;
+  classDef kpi fill:#e9f9ef,stroke:#247a4d,stroke-width:1px;
+  classDef db fill:#f8f0ff,stroke:#7a3ea1,stroke-width:1px;
+  classDef api fill:#eef8f4,stroke:#2f7d57,stroke-width:1px;
+  classDef consumer fill:#f3f3f3,stroke:#666666,stroke-width:1px;
+
+  class A,B,C source;
+  class D,E,F,X quality;
+  class G,H,I,J,K kpi;
+  class L,M db;
+  class N,O,P,Q api;
+  class R consumer;

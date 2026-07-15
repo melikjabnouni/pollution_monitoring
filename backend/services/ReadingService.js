@@ -25,7 +25,7 @@ const UPDATE_WINDOW_MS =
   Number(process.env.ALERT_UPDATE_WINDOW_MS) || 30 * 1000;
 
 // Severity rank for escalation detection
-const SEVERITY_RANK = { Warning: 1, High: 2, Critical: 3 };
+const SEVERITY_RANK = { Warning: 1, Critical: 2 };
 
 class ReadingService {
   constructor() {
@@ -104,12 +104,13 @@ class ReadingService {
       const now = Date.now();
 
       // Determine current severity
+      // normal   : value <= 80% regulatoryLimit
+      // warning  : 80% < value <= 120% regulatoryLimit
+      // critical : value > 120% regulatoryLimit
       let severity = null;
-      if (readingValue > polluant.regulatoryLimit * 1.5) {
+      if (readingValue > polluant.regulatoryLimit * 1.2) {
         severity = alert_severity.Critical;
-      } else if (readingValue > polluant.regulatoryLimit) {
-        severity = alert_severity.High;
-      } else if (readingValue > polluant.warningThreshold) {
+      } else if (readingValue > polluant.regulatoryLimit * 0.8) {
         severity = alert_severity.Warning;
       }
 
@@ -218,19 +219,22 @@ class ReadingService {
   }
 
   _buildMessage(value, polluant, severity) {
-    const limit = polluant.regulatoryLimit;
-    const diff = value - limit;
-    const pct = ((diff / limit) * 100).toFixed(2);
-    const sign = diff >= 0 ? "+" : "";
+    const limit  = polluant.regulatoryLimit;
+    const pct80  = (limit * 0.8).toFixed(1);
+    const pct120 = (limit * 1.2).toFixed(1);
+    const diff   = value - limit;
+    const pct    = ((diff / limit) * 100).toFixed(2);
+    const sign   = diff >= 0 ? "+" : "";
 
     if (severity === alert_severity.Warning) {
       return {
-        message: `${polluant.name} approche le seuil réglementaire ANPE (Décret 2018-928) — Risque de dépassement : ${sign}${pct}%`,
+        message: `${polluant.name} entre 80% et 120% du seuil réglementaire ANPE (Décret 2018-928) — Plage [${pct80}–${pct120} ${polluant.unit}] : valeur actuelle ${sign}${pct}% de la VLE`,
         exceedance: pct,
       };
     }
+    // Critical
     return {
-      message: `${polluant.name} dépasse le seuil réglementaire ANPE (Décret 2018-928) — Dépassement : ${sign}${pct}%`,
+      message: `${polluant.name} dépasse 120% du seuil réglementaire ANPE (Décret 2018-928) — Dépassement critique : ${sign}${pct}%`,
       exceedance: pct,
     };
   }

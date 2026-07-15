@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle, Info, Siren } from 'lucide-react'
+import { AlertTriangle, Siren } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge/Badge'
 import { formatNumber, formatRelative } from '@/lib/utils/formatters'
 import { cn } from '@/lib/utils/cn'
@@ -25,17 +25,11 @@ const SEV_META = {
     label: 'Alerte',
     border: 'border-l-warning',
   },
-  info: {
-    badge: 'info' as const,
-    icon: Info,
-    label: 'Info',
-    border: 'border-l-info',
-  },
 }
 
 export function AlertItem({ alert, actions, onClick, className }: AlertItemProps) {
-  const severityKey = (alert.severity ?? 'info') as keyof typeof SEV_META
-  const meta = SEV_META[severityKey] ?? SEV_META.info
+  const severityKey = (alert.severity ?? 'warning') as keyof typeof SEV_META
+  const meta = SEV_META[severityKey] ?? SEV_META.warning
   const Icon = meta.icon
 
   return (
@@ -56,7 +50,6 @@ export function AlertItem({ alert, actions, onClick, className }: AlertItemProps
             'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
             alert.severity === 'critical' && 'bg-danger-light text-danger',
             alert.severity === 'warning' && 'bg-warning-light text-warning',
-            alert.severity === 'info' && 'bg-info-light text-info',
           )}
         >
           <Icon className="h-4 w-4" aria-hidden="true" />

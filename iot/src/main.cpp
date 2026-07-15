@@ -5,10 +5,15 @@
  * Rôle du programme :
  *   1. Initialiser les capteurs (sensorsBegin).
  *   2. Se connecter au WiFi puis au broker MQTT (Mosquitto).
- *   3. Publier périodiquement des mesures JSON sur topics emissions/<zone>/<type>.
+ *   3. Publier périodiquement des mesures JSON en QoS 1 sur topics
+ *      emissions/<zone>/<type>.
+ *
+ * Bibliothèque MQTT : AsyncMqttClient (marvinroger/AsyncMqttClient)
+ *   Remplace PubSubClient dont la publication est limitée au QoS 0.
+ *   AsyncMqttClient supporte QoS 0 / 1 / 2 et gère les PUBACK nativement.
  *
  * Flux aligné sur le backend Node.js :
- *   ESP32 → MQTT → mqttService.js → ReadingService → MongoDB + alertes
+ *   ESP32 → MQTT QoS 1 → Mosquitto → mqttService.js → ReadingService → MongoDB
  *
  * Capteurs actifs :
  *   - MH-Z19B  : CO₂ NDIR (UART Serial2)
@@ -24,21 +29,29 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#include <PubSubClient.h>
+#include <AsyncMqttClient.h>
 #include <ArduinoJson.h>
 
 #include "config.h"
 #include "sensors.h"
 
-// Client TCP sous-jacent + couche MQTT (non-TLS en développement).
-static WiFiClient   wifiClient;
-static PubSubClient mqtt(wifiClient);
+// ── Client MQTT asynchrone ────────────────────────────────────────────────────
+static AsyncMqttClient mqttClient;
+static bool            mqttConnected = false;
+
+// Timers reconnexion (non bloquants)
+static TimerHandle_t wifiReconnectTimer  = nullptr;
+static TimerHandle_t mqttReconnectTimer  = nullptr;
 
 // Horodatage de la dernière publication par famille de capteurs (non bloquant).
 static unsigned long lastCo2Ms = 0;
 static unsigned long lastPmMs  = 0;
 static unsigned long lastGasMs = 0;
 static unsigned long lastEnvMs = 0;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Utilitaires
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Déduit le niveau d'alerte indicatif à partir des seuils locaux.
@@ -49,41 +62,6 @@ static const char *levelFromValue(float value, const ThresholdBand &t) {
   if (value >= t.highMin)     return "high";
   if (value >= t.warningMin)  return "warning";
   return "normal";
-}
-
-/**
- * Connexion WiFi en mode station (STA).
- * Bloque jusqu'à connexion — acceptable au démarrage.
- */
-static void connectWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-  Serial.printf("[WiFi] Connexion à %s...\n", WIFI_SSID);
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.printf("\n[WiFi] Connecté — IP: %s\n", WiFi.localIP().toString().c_str());
-}
-
-/**
- * Connexion au broker MQTT avec reconnexion automatique.
- * Buffer 512 octets : taille suffisante pour un message JSON typique (~380 octets).
- */
-static void connectMqtt() {
-  if (mqtt.connected()) return;
-  mqtt.setServer(MQTT_BROKER, MQTT_PORT);
-  mqtt.setBufferSize(512);
-  while (!mqtt.connected()) {
-    Serial.printf("[MQTT] Connexion %s:%d...\n", MQTT_BROKER, MQTT_PORT);
-    if (mqtt.connect(MQTT_CLIENT_ID)) {
-      Serial.println("[MQTT] Connecté");
-      return;
-    }
-    Serial.printf("[MQTT] Échec rc=%d, nouvelle tentative dans 3 s\n", mqtt.state());
-    delay(3000);
-  }
 }
 
 /**
@@ -98,23 +76,85 @@ static String isoTimestamp() {
   return String(buf);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Connexions WiFi + MQTT (callbacks asynchrones)
+// ─────────────────────────────────────────────────────────────────────────────
+
+static void connectMqtt() {
+  Serial.printf("[MQTT] Connexion %s:%d...\n", MQTT_BROKER, MQTT_PORT);
+  mqttClient.connect();
+}
+
+static void connectWiFi() {
+  Serial.printf("[WiFi] Connexion à %s...\n", WIFI_SSID);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+// Callback WiFi — événements réseau
+static void onWifiEvent(WiFiEvent_t event) {
+  switch (event) {
+    case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+      Serial.printf("[WiFi] Connecté — IP: %s\n", WiFi.localIP().toString().c_str());
+      connectMqtt();
+      break;
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      Serial.println("[WiFi] Déconnecté — reconnexion dans 5 s");
+      mqttConnected = false;
+      xTimerStart(wifiReconnectTimer, 0);
+      break;
+    default:
+      break;
+  }
+}
+
+// Callback MQTT — connexion établie
+static void onMqttConnect(bool sessionPresent) {
+  mqttConnected = true;
+  Serial.printf("[MQTT] Connecté (session présente: %s)\n",
+                sessionPresent ? "oui" : "non");
+}
+
+// Callback MQTT — déconnexion
+static void onMqttDisconnect(AsyncMqttClientDisconnectReason reason) {
+  mqttConnected = false;
+  Serial.println("[MQTT] Déconnecté — reconnexion dans 3 s");
+  if (WiFi.isConnected()) {
+    xTimerStart(mqttReconnectTimer, 0);
+  }
+}
+
+// Callback MQTT — PUBACK reçu (confirmation QoS 1)
+static void onMqttPublish(uint16_t packetId) {
+  Serial.printf("[MQTT] PUBACK reçu — packetId: %u\n", packetId);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Publication MQTT — QoS 1
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
- * Publie une mesure sur le topic MQTT attendu par le projet.
+ * Publie une mesure en QoS 1 sur le topic MQTT attendu par le projet.
  *
  * Topic   : emissions/<NODE_ZONE>/<sensorType>
  * Exemple : emissions/Zone-A/SO2
+ * QoS     : 1 — livraison garantie au moins une fois, PUBACK attendu du broker.
  *
- * @param sensorType Code polluant (SO2, NO2, CO2, PM25, …) — doit exister en BDD.
+ * @param sensorType Code polluant (SO2, NOX, CO2, PM25, …) — doit exister en BDD.
  * @param model      Référence hardware (MQ-136, MQ-131, MH-Z19B, …).
  * @param unit       Unité physique (ppm, µg/m³, mg/Nm³, °C, %RH).
- * @param value      Valeur traitée (ppm, µg/m³, …).
- * @param rawValue   Valeur brute (tension ADC en V pour MQ, ppb pour SGP30, identique sinon).
+ * @param value      Valeur traitée.
+ * @param rawValue   Valeur brute (tension ADC en V pour MQ, ppb pour SGP30).
  * @param level      Niveau indicatif calculé localement.
- * @param isValid    false si capteur en défaut (le backend stocke mais n'alerte pas).
+ * @param isValid    false si capteur en défaut.
  */
 static void publishReading(const char *sensorType, const char *model,
                            const char *unit, float value, float rawValue,
                            const char *level, bool isValid) {
+  if (!mqttConnected) {
+    Serial.printf("[MQTT] Non connecté — mesure %s ignorée\n", sensorType);
+    return;
+  }
+
   const String topic = String("emissions/") + NODE_ZONE + "/" + sensorType;
 
   JsonDocument doc;
@@ -128,16 +168,25 @@ static void publishReading(const char *sensorType, const char *model,
   doc["level"]      = level;
   doc["timestamp"]  = isoTimestamp();
   doc["isValid"]    = isValid;
-  doc["rssi"]       = WiFi.RSSI();  // Qualité du lien WiFi (dBm)
-  doc["battery"]    = nullptr;      // Station sur secteur — pas de batterie
+  doc["rssi"]       = WiFi.RSSI();
+  doc["battery"]    = nullptr;  // Station sur secteur
 
   char payload[384];
   serializeJson(doc, payload, sizeof(payload));
 
-  if (mqtt.publish(topic.c_str(), payload, false)) {
-    Serial.printf("[MQTT] %s → %.3f %s [%s]\n", sensorType, value, unit, level);
+  // publish() retourne le packetId (≠ 0 si mise en file QoS 1)
+  uint16_t packetId = mqttClient.publish(
+    topic.c_str(),
+    1,       // QoS 1 — broker doit acquitter avec PUBACK
+    false,   // retain = false
+    payload
+  );
+
+  if (packetId > 0) {
+    Serial.printf("[MQTT QoS1] %s → %.3f %s [%s] pid=%u\n",
+                  sensorType, value, unit, level, packetId);
   } else {
-    Serial.printf("[MQTT] Échec publication %s\n", sensorType);
+    Serial.printf("[MQTT] Échec mise en file %s\n", sensorType);
   }
 }
 
@@ -145,7 +194,6 @@ static void publishReading(const char *sensorType, const char *model,
 // Fonctions de publication par famille de capteurs
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** MH-Z19B — dioxyde de carbone (NDIR, très sélectif CO₂). */
 static void publishCo2() {
   int ppm = 0;
   if (!readCo2(ppm)) return;
@@ -155,32 +203,20 @@ static void publishCo2() {
                  levelFromValue(static_cast<float>(ppm), t), true);
 }
 
-/** SDS011 — une lecture UART fournit PM2.5 et PM10 (deux publications MQTT). */
 static void publishParticulates() {
   const PmReading pm = readParticulates();
   if (!pm.valid) return;
-
-  // VLE PM (Décret 2018-928, Annexe 1, §1) = 40 mg/m³ (flux > 1 kg/h).
-  // Le SDS011 mesure en µg/m³ et plafonne à ~999 µg/m³ = ~1 mg/m³, soit bien
-  // en dessous de la VLE cheminée (40 000 µg/m³). Ce capteur est adapté à la
-  // surveillance de l'air ambiant en périmètre du site (limitation du prototype).
-  // Les seuils ci-dessous sont des indicateurs de qualité d'air ambiant (µg/m³) :
-  //   PM2.5 : WHO 2021 : 15 µg/m³ annuel / 25 µg/m³ 24h → seuils indicatifs
-  //   PM10  : WHO 2021 : 45 µg/m³ annuel / 75 µg/m³ 24h → seuils indicatifs
-  const ThresholdBand tPm25 = {12.0f, 25.0f, 50.0f};   // µg/m³ : WHO ambient indicatif
+  const ThresholdBand tPm25 = {12.0f, 25.0f, 50.0f};
   publishReading("PM25", "SDS011", "µg/m³", pm.pm25, pm.pm25,
                  levelFromValue(pm.pm25, tPm25), true);
-
-  const ThresholdBand tPm10 = {36.0f, 75.0f, 150.0f};  // µg/m³ : WHO ambient indicatif
+  const ThresholdBand tPm10 = {36.0f, 75.0f, 150.0f};
   publishReading("PM10", "SDS011", "µg/m³", pm.pm10, pm.pm10,
                  levelFromValue(pm.pm10, tPm10), true);
 }
 
-/** DHT22 — contexte météo local (TEMPERATURE et HUMIDITY). */
 static void publishEnvironment() {
   const EnvReading env = readEnvironment();
   if (!env.valid) return;
-
   const ThresholdBand tTemp = {28.0f, 35.0f, 42.0f};
   const ThresholdBand tHum  = {48.0f, 60.0f, 72.0f};
   publishReading("TEMPERATURE", "DHT22", "°C",
@@ -191,46 +227,21 @@ static void publishEnvironment() {
                  levelFromValue(env.humidity, tHum), true);
 }
 
-/**
- * Gaz MOS (MQ-136 SO₂, MQ-131 NOx) + COV (SGP30).
- * Publiés toutes les INTERVAL_GAS_MS.
- *
- * Seuils locaux en mg/Nm³ (indicatifs, alignés sur le Décret 2018-928, Annexe 1) :
- *   SO₂  VLE = 300 mg/Nm³  → warning 240, high 300, critical 360
- *   NOₓ  VLE = 500 mg/Nm³  → warning 400, high 500, critical 600
- *   COV  VLE = 110 mg/Nm³  → warning 88,  high 110, critical 132
- *
- * Note : les valeurs MQ sont semi-quantitatives sans calibration R0 terrain.
- * Le backend recalcule les alertes officielles depuis MongoDB (regulatoryLimit).
- */
 static void publishGases() {
-  // MQ-136 — dioxyde de soufre (SO₂)
-  // VLE = 300 mg/Nm³ — Décret 2018-928, Annexe 1, §3
   const GasReading so2 = readSo2();
   if (so2.valid) {
     const ThresholdBand tSo2 = {240.0f, 300.0f, 360.0f};
     publishReading("SO2", "MQ-136", "mg/Nm³",
                    so2.value, so2.rawValue,
                    levelFromValue(so2.value, tSo2), true);
-  } else {
-    Serial.println("[SO2] Lecture invalide (ADC hors plage)");
   }
-
-  // MQ-131 — oxydes d'azote (NOx)
-  // VLE = 500 mg/Nm³ — Décret 2018-928, Annexe 1, §4
-  // Note : le MQ-131 est sensible à NOx + O₃ (mesure combinée, non sélective).
   const GasReading nox = readNox();
   if (nox.valid) {
     const ThresholdBand tNox = {400.0f, 500.0f, 600.0f};
     publishReading("NOX", "MQ-131", "mg/Nm³",
                    nox.value, nox.rawValue,
                    levelFromValue(nox.value, tNox), true);
-  } else {
-    Serial.println("[NOX] Lecture invalide (ADC hors plage)");
   }
-
-  // SGP30 — composés organiques volatils (COV / TVOC)
-  // VLE = 110 mg/Nm³ — Décret 2018-928, Annexe 1, §7
   const GasReading cov = readCov();
   if (cov.valid) {
     const ThresholdBand tCov = {88.0f, 110.0f, 132.0f};
@@ -254,17 +265,33 @@ void setup() {
   // Synchronisation horloge NTP pour timestamps MQTT ISO 8601 UTC.
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
 
+  // Timers FreeRTOS non bloquants pour reconnexion WiFi et MQTT
+  wifiReconnectTimer = xTimerCreate(
+    "wifiReconnect", pdMS_TO_TICKS(5000), pdFALSE, nullptr,
+    [](TimerHandle_t) { connectWiFi(); }
+  );
+  mqttReconnectTimer = xTimerCreate(
+    "mqttReconnect", pdMS_TO_TICKS(3000), pdFALSE, nullptr,
+    [](TimerHandle_t) { connectMqtt(); }
+  );
+
+  // Configuration AsyncMqttClient
+  mqttClient.onConnect(onMqttConnect);
+  mqttClient.onDisconnect(onMqttDisconnect);
+  mqttClient.onPublish(onMqttPublish);   // Confirmation PUBACK QoS 1
+  mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
+  mqttClient.setClientId(MQTT_CLIENT_ID);
+  mqttClient.setKeepAlive(60);
+
+  // Événements WiFi
+  WiFi.onEvent(onWifiEvent);
+  WiFi.mode(WIFI_STA);
+
   sensorsBegin();
-  connectWiFi();
-  connectMqtt();
+  connectWiFi();  // Lance la connexion ; MQTT démarrera dans le callback onWifiEvent
 }
 
 void loop() {
-  // Maintien des connexions réseau (reconnexion automatique si coupure).
-  if (WiFi.status() != WL_CONNECTED) connectWiFi();
-  if (!mqtt.connected())             connectMqtt();
-  mqtt.loop();  // Traite les keep-alive MQTT et callbacks entrants
-
   const unsigned long now = millis();
 
   // Planification non bloquante : chaque famille de capteurs à son propre rythme.
@@ -285,5 +312,5 @@ void loop() {
     publishEnvironment();
   }
 
-  delay(50);  // Laisse du temps au watchdog et au stack WiFi
+  delay(50);  // Laisse du temps au watchdog et au stack WiFi/MQTT async
 }

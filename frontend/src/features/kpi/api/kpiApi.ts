@@ -370,10 +370,10 @@ type RawKPIConfig = Partial<KPIConfig> & {
   airflow?: number | null
 }
 
-function normalizeRco2Target(value: number | undefined, fallback = -5): number {
+function normalizeRco2Target(value: number | undefined, fallback = 5): number {
   const n = Number(value ?? fallback)
   if (!Number.isFinite(n)) return fallback
-  return n > 0 ? -n : n
+  return Math.abs(n)
 }
 
 function extractHistoryMetric(

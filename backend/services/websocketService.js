@@ -398,11 +398,28 @@ function generateClientId() {
   return `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }
 
+/**
+ * Broadcast a typed message to ALL connected WebSocket clients (no topic filter).
+ * Used for env_update (TEMPERATURE, HUMIDITY) that every client should receive.
+ */
+function broadcastToAll(type, data) {
+  if (!wsServer) return;
+  const msg = JSON.stringify({ type, timestamp: new Date().toISOString(), data });
+  clients.forEach((client, clientId) => {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      try { client.ws.send(msg); } catch (e) {
+        console.error(`[WebSocket] broadcastToAll error for ${clientId}:`, e.message);
+      }
+    }
+  });
+}
+
 module.exports = {
   initializeWebSocket,
   broadcastKPIUpdate,
   broadcastAlert,
   broadcastReportUpdate,
+  broadcastToAll,
   sendToUser,
   getStats,
   handleClientMessage,

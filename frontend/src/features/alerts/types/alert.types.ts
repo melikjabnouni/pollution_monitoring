@@ -1,4 +1,4 @@
-export type AlertSeverity = 'info' | 'warning' | 'critical'
+export type AlertSeverity = 'warning' | 'critical'
 export type AlertType = 'threshold_breach' | 'sensor_malfunction' | 'calibration_due'
 export type AlertStatus = 'open' | 'acknowledged' | 'escalated' | 'resolved'
 
@@ -47,7 +47,6 @@ export interface AlertStats {
   total: number
   critical: number
   warning: number
-  info: number
   open: number
   acknowledged: number
   resolved: number

@@ -18,7 +18,7 @@ import type {
 import { useWebSocketSubscription } from '@/features/websocket/useWebSocketSubscription'
 import { useQueryClient } from '@tanstack/react-query'
 
-const ALERT_SEVERITIES: AlertSeverity[] = ['critical', 'warning', 'info']
+const ALERT_SEVERITIES: AlertSeverity[] = ['critical', 'warning']
 const ALERT_STATUSES: AlertStatus[] = ['open', 'acknowledged', 'escalated', 'resolved']
 
 function parsePositiveInt(raw: string | null | undefined): number | undefined {

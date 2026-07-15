@@ -110,7 +110,6 @@ export function NotificationsDropdown() {
                             'mt-0.5 h-2 w-2 rounded-full shrink-0',
                             alert.severity === 'critical' && 'bg-danger',
                             alert.severity === 'warning' && 'bg-warning',
-                            alert.severity === 'info' && 'bg-info',
                           )}
                         />
                         <div className="flex-1 min-w-0">

@@ -54,7 +54,7 @@ class ReportService {
     const targets = {
       td: config?.targets?.tauxDepassement ?? 2,
       ipe: config?.targets?.ipe ?? 95,
-      rco2: config?.targets?.reductionCO2 ?? -5,
+      rco2: config?.targets?.reductionCO2 ?? 5,
     };
 
     const ipeResult = await kpiService.calculateIPE(

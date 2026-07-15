@@ -96,7 +96,7 @@ class CsvGeneratorService {
     // ── Section 2: Performance environnementale ─────────────────
     const ipeTarget = reportData.kpiTargets?.ipe ?? 95;
     const tdTarget = reportData.kpiTargets?.td ?? 2;
-    const rco2Target = reportData.kpiTargets?.rco2 ?? -5;
+    const rco2Target = reportData.kpiTargets?.rco2 ?? 5;
     const ipeStatus = (reportData.overallScore ?? 0) >= ipeTarget ? 'Conforme' : 'Non conforme';
     lines.push(this.row('PERFORMANCE ENVIRONNEMENTALE', 'Score IPE Global',
       reportData.overallScore ?? 0, '/100', ipeStatus));
@@ -107,7 +107,7 @@ class CsvGeneratorService {
     if (reportData.rco2) {
       lines.push(this.row('PERFORMANCE ENVIRONNEMENTALE', 'RCO2 variation mensuelle',
         reportData.rco2.reductionPct ?? 0, '%',
-        (reportData.rco2.reductionPct ?? 0) <= rco2Target ? 'Conforme' : 'Non conforme'));
+        (reportData.rco2.reductionPct ?? 0) >= rco2Target ? 'Conforme' : 'Non conforme'));
       lines.push(this.row('PERFORMANCE ENVIRONNEMENTALE', 'Atteinte objectif CO2',
         reportData.rco2.goalAttainmentPct ?? 0, '%', ''));
       lines.push(this.row('PERFORMANCE ENVIRONNEMENTALE', 'CO2 moyen mois actuel',

@@ -16,19 +16,16 @@ export function formatKPIValue(value: number, type: KPIKind): string {
 export function kpiComparator(type: KPIKind): string {
   switch (type) {
     case 'IPE':
+    case 'RCO2':
       return '≥'
     case 'TD':
-    case 'RCO2':
     case 'EMJ':
       return '≤'
   }
 }
 
-/** Format a KPI target for display (RCO₂ targets are negative reductions). */
+/** Format a KPI target for display. */
 export function formatKpiTarget(value: number, type: KPIKind, decimals = 1): string {
   if (!Number.isFinite(value)) return '—'
-  if (type === 'RCO2' && value > 0) {
-    return formatNumber(-value, decimals)
-  }
   return formatNumber(value, decimals)
 }

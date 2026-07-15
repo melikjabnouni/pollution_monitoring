@@ -44,7 +44,7 @@ export function AlertActions({ alert, compact }: AlertActionsProps) {
         </PermissionGate>
       )}
 
-      {/* Only show escalate if not already at critical */}
+      {/* Only show escalate if not already at critical (warning → critical) */}
       {alert.severity !== 'critical' && (
         <PermissionGate permission="ESCALATE_ALERT">
           <Button
@@ -54,9 +54,8 @@ export function AlertActions({ alert, compact }: AlertActionsProps) {
             loading={esc.isPending}
             onClick={(e) => {
               e.stopPropagation()
-              // warning → high, high/critical → critical
-              const newSeverity = alert.severity === 'critical' ? 'critical' : 'high'
-              esc.mutate({ id: alert.id, newSeverity, reason: 'Escaladé' })
+              // warning → critical (direct escalation, no intermediate "high" level)
+              esc.mutate({ id: alert.id, newSeverity: 'critical', reason: 'Escaladé' })
             }}
           >
             Escalader
