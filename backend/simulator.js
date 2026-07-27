@@ -31,7 +31,7 @@ require("./models/Zone");   // must be registered for SensorNode.zoneId populate
 
 // ── Config ────────────────────────────────────────────────────
 const BROKER      = process.env.MQTT_BROKER || "mqtt://localhost:1883";
-const INTERVAL_MS     = parseInt(process.env.SIM_INTERVAL_MS)     || 30_000;      // 2 min — polluants réglementés
+const INTERVAL_MS     = parseInt(process.env.SIM_INTERVAL_MS)     || 10000;      // 2 min — polluants réglementés
 const INTERVAL_ENV_MS = parseInt(process.env.SIM_INTERVAL_ENV_MS) || 120_000;    // 1 h   — température & humidité
 const MODE        = (process.argv[2] || "normal").toLowerCase();
 

@@ -1,11 +1,12 @@
-.pio
-include/secrets.h
-.vscode/.browse.c_cpp.db*
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/ipch
+# PlatformIO build artifacts & downloaded library cache
+.pio/
 .cache/
-.clangd
+
+# Auto-generated compilation database (IDE uses this, not source)
 compile_commands.json
-include/README
-lib/README
+
+# Actual WiFi / MQTT credentials — use secrets.example.h as a template
+include/secrets.h
+
+# IDE
+.vscode/

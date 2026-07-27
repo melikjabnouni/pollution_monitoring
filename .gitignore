@@ -1,67 +1,122 @@
-# Environment files
+# ════════════════════════════════════════════════════════════════
+#  pollution_monitoring — .gitignore
+# ════════════════════════════════════════════════════════════════
+
+# ── Secrets & credentials ────────────────────────────────────────
+# These files contain real passwords / keys — NEVER commit them.
 .env
 .env.local
 .env.*.local
+backend/.env
+iot/include/secrets.h
+
+# ── Node.js dependencies ─────────────────────────────────────────
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+npm-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# ── Python environments & bytecode ───────────────────────────────
 .venv/
 venv/
 env/
 ENV/
+ia/.venv/
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.pytest_cache/
 
-# Node modules
-node_modules/
-npm-debug.log
-yarn-error.log
+# ── AI training data (large raw datasets, hundreds of MB) ────────
+ia/data/beijing_raw/
+ia/data/epa_raw/
+ia/data/uci_raw/
+ia/data/*.zip
+ia/data/*.csv
+ia/data/*.bak
+ia/data/*.pkl
+ia/data/*.png
+# Keep metadata so the repo documents what data was used
+!ia/data/lstm_metadata.json
+!ia/data/raw_merged_metadata.json
 
-# IDE
+# ── AI trained model artifacts ────────────────────────────────────
+# Models are large binaries that belong in a model registry / release.
+# Re-generate with: python scripts/retrain_lstm.py && python scripts/retrain_if.py
+ia/models/*.keras
+ia/models/*.h5
+ia/models/*.pkl
+ia/models/*.png
+# Keep JSON reports and metrics (small, useful as documentation)
+!ia/models/*.json
+
+# ── Jupyter notebook checkpoints ─────────────────────────────────
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# ── PlatformIO build artifacts & library cache ───────────────────
+iot/.pio/
+iot/.cache/
+iot/compile_commands.json
+
+# ── IDE / editor configs ──────────────────────────────────────────
 .vscode/
 .idea/
+.cursor/
 *.swp
 *.swo
 *~
+.kiro/
 
-# OS
+# ── OS generated files ────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+desktop.ini
 
-# Logs
-logs/
+# ── Log files ────────────────────────────────────────────────────
 *.log
-.pytest_cache/
+logs/
+backend.log
+frontend.log
+server-output.log
 
-# Runtime data
-pids/
-*.pid
-*.seed
+# ── Runtime uploads & generated reports ──────────────────────────
+backend/uploads/
+rapport/
+rapport/*.html
 
-# MongoDB
-.mongodump/
-
-# PlatformIO
-.pio/
-.vscode/.vscode.db
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/settings.json
-.vscode/extensions.json
-
-# Build outputs
+# ── Build outputs ────────────────────────────────────────────────
 dist/
 build/
 *.tsbuildinfo
+frontend/tsconfig.tsbuildinfo
+frontend/tsconfig.node.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+frontend/playwright.config.js
+frontend/playwright.config.d.ts
+frontend/vitest.config.js
+frontend/vitest.config.d.ts
 
-# Runtime uploads and generated reports
-backend/uploads/
+# ── Test artifacts ────────────────────────────────────────────────
 backend/test-report-*.txt
-rapport/
-.kiro/
-rapport/*.html
+coverage/
 
-# Temporary backend diagnostics / one-off helpers
+# ── Temp / one-off backend diagnostic scripts ─────────────────────
+# (debug-*.js, diag-*.js, fix-*.js, test-*.js inside scripts/)
 backend/scripts/debug-*.js
 backend/scripts/diag-*.js
 backend/scripts/test-*.js
 backend/scripts/fix-*.js
+
+# ── MongoDB dumps ─────────────────────────────────────────────────
+.mongodump/
+
+# ── Miscellaneous workspace / temp files at root ──────────────────
+diagram.json
+IA_CODE_PATTERNS.js
+IA_REFERENCE.json
+*.code-workspace

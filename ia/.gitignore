@@ -1,13 +1,26 @@
+# Training data — raw datasets are hundreds of MB, not committed
 data/
-models/
+
+# Trained model binaries — regenerate with retrain scripts
+models/*.keras
+models/*.h5
+models/*.pkl
+models/*.png
+# Keep JSON metric reports
+!models/*.json
+
+# Python virtual environment
 .venv/
 venv/
+
+# Jupyter checkpoints
 .ipynb_checkpoints/
+
+# Bytecode
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+
+# Logs
 *.log
-*.pkl
-*.h5
-*.keras
